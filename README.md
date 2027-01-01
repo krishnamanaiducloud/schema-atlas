@@ -1,0 +1,59 @@
+# SchemaAtlas — Unified Database Portal
+
+**Version 0.1.0** · Linux amd64. This project is independent of Mongo Portal and of all database vendors. Mongo Portal remains supported separately. No existing endpoint, chart or data needs to move.
+
+SchemaAtlas discovers approved databases, inspects collections and tables, samples masked records and explains a restricted set of reads. Every database session should use a dedicated read-only identity. Database mutations, DDL and automatic tuning are unavailable for every role. See [security and privacy](docs/security.md) before connecting any database.
+
+## Install the Helm chart
+
+Prepare the namespace, identity and TLS Secrets as described in the [installation guide](charts/schema-atlas/README.md). Add only approved read-only targets. A default install has no credentials or database fixtures.
+
+```bash
+helm upgrade --install schema-atlas oci://ghcr.io/krishnamanaiducloud/schema-atlas \
+  --version 0.1.0 --namespace schema-atlas --wait --timeout 5m
+```
+
+Choose single-instance, HA, external or synthetic profiles in the [chart guide](charts/schema-atlas/README.md). See [the verification record](docs/certification.md) for the exact test scope.
+
+## Start here
+
+- [Install the Helm chart](charts/schema-atlas/README.md) for a single replica, multiple replicas or a customer-managed database.
+- [Run a synthetic Kind environment](docs/kind.md). The isolated demo includes a three-member MongoDB replica set, PostgreSQL, Redis and MariaDB. It uses no customer data.
+- [Operate, upgrade and recover the portal](docs/operations.md).
+- [Implement a new adapter](docs/adapters.md) and [review test evidence](docs/certification.md).
+- [Coexist with Mongo Portal](docs/migration.md).
+
+## Explore
+
+1. Start at **Overview**. Select a metric to see its data source. Unknown means no supported observation. Click **Refresh** for a new inventory. This is an on-demand console, not a continuous monitoring agent.
+2. Use **Connections** to test targets. Administrators can activate preapproved entries, change their display environment or disable them. Infrastructure changes require reviewed values and Secret references.
+3. Pick a database and object. Browse fields and indexes, search masked results, sort a bounded sample or star the object. The URL stores a view and object identifier, never a command or credential.
+4. **Query console** supports a small engine-specific grammar. See the examples below. **Explain** never applies a database change. The saved default template and favorites are private to the account.
+5. **Performance advisor** shows observed problems and review steps. Check estimated plans and selectivity before acting. Dismissals and 24-hour snoozes require a reason. **Slow queries** measures elapsed portal reads including connection setup. **Audit log** has a bounded event count and age. It omits input literals and result values.
+
+| Engine | Supported example | Boundary |
+|---|---|---|
+| PostgreSQL | `SELECT * FROM orders WHERE region = 'West'` | Public base tables, parameterized equality, read-only transaction |
+| MariaDB or MySQL driver | `SELECT * FROM inventory WHERE location = 'West'` | Current database, bounded base table reads |
+| MongoDB | `[{"$match":{"region":"West"}}]` | One scalar-equality match stage, no pipeline writes |
+| Redis or Valkey driver | `SCAN demo:*` | One configured key prefix, DB 0, no cache values or arbitrary commands |
+
+A sample contains at most the configured row ceiling. The search and sort controls operate within it. JSON exports re-read the same bounded selection, excluding pagination. Concurrent changes can affect the result. Cache SCAN is not a consistent snapshot. Database permissions and independent data classification are still required.
+
+## Build and validate
+
+Use Go 1.27.5, Docker, Python with PyYAML, Helm 3 and Helm 4. The browser matrix uses Playwright Chromium. Use isolated test infrastructure only.
+
+```sh
+go mod verify
+go test -race ./...
+go vet ./...
+python3 tests/profiles.py
+docker build --platform linux/amd64 --provenance=false -t local/schema-atlas:release-check .
+```
+
+The production Dockerfile builds a static executable with embedded UI assets. Its scratch runtime contains the executable and public CA bundle. Kubernetes authentication is not required by the portal. It has no shell and runs non-root with an immutable root filesystem.
+
+## Availability
+
+Single mode uses a private directory on a retained PVC with Recreate. HA uses shared PostgreSQL metadata and separate workers. A second portal replica cannot protect a single metadata database from loss. Use a managed PostgreSQL writer with tested promotion, TLS and backups. No multi-zone, disaster recovery, third-party cloud, signed distribution or official-listing claim is made.

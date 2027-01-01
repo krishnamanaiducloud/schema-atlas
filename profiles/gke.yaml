@@ -1,0 +1,2 @@
+# Portable defaults. Supply the site storage class, trusted TLS and network policy.
+topologySpread: true

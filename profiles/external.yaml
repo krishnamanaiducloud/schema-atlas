@@ -1,0 +1,10 @@
+connections:
+  - id: warehouse
+    type: postgres
+    host: postgres.data.svc
+    port: 5432
+    database: warehouse
+    secret: warehouse-reader
+    tls: true
+    environment: Production
+    mask: [customer_name]

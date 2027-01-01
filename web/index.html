@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SchemaAtlas · Unified Database Portal</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/app.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <section id="signin" hidden>
+      <form id="login">
+        <img src="mark.svg" width="48" alt="" />
+        <h1>SchemaAtlas</h1>
+        <p>Unified Database Portal</p>
+        <label
+          >Username<input
+            name="user"
+            autocomplete="username"
+            required
+            maxlength="40" /></label
+        ><label
+          >Password<input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="72"
+            required /></label
+        ><button class="primary">Sign in</button>
+        <p role="alert" id="loginError"></p>
+      </form>
+    </section>
+    <div id="shell" hidden>
+      <a href="#content" class="skip">Skip to content</a>
+      <aside>
+        <div class="brand">
+          <img src="mark.svg" width="39" alt="" />
+          <div><b>SchemaAtlas</b><small>Unified Database Portal</small></div>
+        </div>
+        <nav aria-label="Primary"></nav>
+        <footer></footer>
+      </aside>
+      <div class="workspace">
+        <header>
+          <button id="menu" aria-label="Toggle navigation">☰</button>
+          <div id="trail"></div>
+          <div id="tools"></div>
+        </header>
+        <main id="content" tabindex="-1">
+          <div id="banner"></div>
+          <div id="title"></div>
+          <div role="status" id="notice"></div>
+          <section id="page"></section>
+        </main>
+      </div>
+    </div>
+    <dialog>
+      <form id="decision">
+        <h2></h2>
+        <p></p>
+        <label><span></span><input maxlength="150" required /></label>
+        <div class="actions">
+          <button type="button" id="dismiss">Cancel</button
+          ><button class="primary">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

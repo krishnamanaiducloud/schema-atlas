@@ -1,0 +1,8 @@
+demo: true
+limits:
+  slowMs: 5
+connections:
+  - {id: documents, type: mongodb, host: docs, port: 27017, database: synthetic, secret: atlas-documents, environment: Synthetic, tls: false, mask: [email]}
+  - {id: orders, type: postgres, host: sql, port: 5432, database: synthetic, secret: atlas-orders, environment: Synthetic, tls: false, mask: [email]}
+  - {id: cache, type: redis, host: cache, port: 6379, database: demo, secret: atlas-cache, environment: Synthetic, tls: false}
+  - {id: inventory, type: mariadb, host: maria, port: 3306, database: synthetic, secret: atlas-maria, environment: Synthetic, tls: false}

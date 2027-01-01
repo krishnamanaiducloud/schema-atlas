@@ -1,0 +1,10 @@
+/bin/
+/dist/
+/evidence/
+*.pem
+*.key
+*.env
+.env
+*.tgz
+*.local
+__pycache__/

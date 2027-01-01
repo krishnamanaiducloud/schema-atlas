@@ -1,0 +1,47 @@
+replicas: 1
+image:
+  repository: docker.io/mohankrishna999/schema-atlas
+  tag: "0.1.0"
+  digest: ""
+  pullPolicy: IfNotPresent
+auth:
+  existingSecret: atlas-users
+  sessionSeconds: 1800
+tls:
+  enabled: true
+  existingSecret: atlas-tls
+metadataSecret: ""
+persistence:
+  size: 1Gi
+  storageClass: ""
+  existingClaim: ""
+demo: false
+connections: []
+limits:
+  rows: 100
+  timeoutMs: 5000
+  slowMs: 250
+retention:
+  events: 2000
+  days: 30
+security:
+  uid: 65532
+  gid: 65532
+  fsGroup: 65532
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: "1", memory: 384Mi}
+serviceAccount:
+  name: ""
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+networkPolicy:
+  enabled: false
+  ingress: []
+  egress: []
+pdb:
+  enabled: true
+topologySpread: true
+separateWorkers: false

@@ -1,0 +1,42 @@
+# SchemaAtlas operator runbook
+
+## Before installation
+
+Read the [chart guide](../charts/schema-atlas/README.md). Use an isolated namespace, a reviewed host allowlist and least-privilege database readers. Prepare a TLS certificate with the portal hostname in its SANs. Use an external secrets controller or a restricted Kubernetes Secret workflow. Test DNS, certificate trust and access from the target namespace. Never pass passwords through Helm, shell arguments or logs.
+
+An identity Secret named atlas-users must mount a single users.json key. Its JSON object maps lowercase account IDs to Role and Hash. Hash is a bcrypt verifier with cost 10 through 14. Use individual accounts. Rotate the demo identities before any use beyond the isolated fixture lab. Disable access to the Kubernetes API from portal pods, restrict exec privileges and encrypt Kubernetes Secrets at rest.
+
+## Scaling and upgrades
+
+- Record the release revision, exact image digest, chart checksum, Secret revision identifiers and a tested restore point. Compare rendered Services, PVCs, TLS and egress before changing anything.
+- Single mode serializes metadata changes to state.json with replace-by-rename. It uses one writer. Keep the original identity and claim. Never mount it read-write in multiple portal replicas.
+- HA requires the atlas-metadata Secret and a reachable writer. The app owns portal_state in its own database. Each state change is serialized by a row lock. There is no dependency on browser affinity. This is a small-installation design. Benchmark audit volume and lock contention before scaling.
+- HA has a minimum available count of one and a zero-surge rollout when strict worker separation is selected. Supply at least one eligible worker per replica. Wait for rollout status and check **all** ready pods and distinct workers. A Helm return alone can precede full readiness.
+- Upgrade with the same reviewed overlays, then compare visible counts, role checks and browser sessions across workers. Use Helm history and rollback for compatible application-only reversions. Restore data separately after a schema incompatibility. Back up before switching profiles. Changing the metadata Secret does not automatically migrate a file-based state.
+- For a file-to-PostgreSQL migration, stop browser access and quiesce the single writer. Snapshot the volume, validate the state JSON and strip Sessions and Failures. In a separate installation initialize an empty portal database, stop its writers, import only reviewed compatible preferences and audit history in a transaction, compare counts and run authorization tests. Preserve the original namespace, claim and backup until accepted. This cross-store procedure is unverified and requires a staged rehearsal.
+
+## Backup and recovery
+
+For single mode use a consistent CSI snapshot or encrypted offline volume copy. Preserve file owner and access mode. Restore to a new claim offline. Clear sessions and failure counters before reopening the portal. For PostgreSQL use an encrypted logical backup or managed point-in-time snapshots. Restore into a separate database with the same schema. Clear session and failure maps inside a transaction, verify account mappings, preferences and audit counts, then redirect the writer only after acceptance.
+
+Back up connected databases using their native operators. SchemaAtlas has no database administration credential. The lab scripts exercise pg_dump and psql, mongodump and mongorestore, Redis RDB recovery into a socket-only process and a MariaDB logical dump. Check the restored data and indexes. Document actual RPO and RTO from your own recovery drills. Never represent an unobserved production backup as verified.
+
+## Rotation
+
+1. Create a new read-only identity with equivalent scoped grants. Publish a new Secret version through the secret manager.
+2. Wait for projected-volume refresh on every node. Test discovery and a masked sample through each replica. Retire the old identity only after verification. A failed test requires restoring the previous Secret version or grants.
+3. For a portal account, replace the verifier or remove the account. The session generation includes role and verifier, invalidating old cookies once each pod sees the change. Do not rely on instantaneous projected-volume updates.
+4. Roll the Deployment for server certificates, CA trust changes and PostgreSQL metadata credentials. Keep both credential versions valid until the rollout and browser checks pass. The lab certificate lifetime is 30 days.
+
+## Troubleshooting
+
+| Symptom | Investigation |
+|---|---|
+| 401 or 429 | Check absolute expiry, Secret projection and failed login counts. Pause for the one-minute throttle window. |
+| 403 | Verify role, same-origin access and CSRF. Database write operations are disabled. |
+| 409 | Check whether the target has been activated or disabled by an administrator. |
+| 502 or 504 | Check DNS, CA trust, credential validity, grants, driver timeouts, primary election and blocking transactions. Never paste a connection URI in a ticket. |
+| Pending pods | Check anti-affinity, available nodes, claim binding and allowed UID range. |
+| Unavailable after pod replacement | Check both ready endpoints, local forwarder and exact browser URL. Use the multi-pod relay for the lab. |
+| Unknown metrics | Check adapter capability and telemetry grants. Avoid increasing broad database privileges merely to populate a tile. |
+| Stale tab | Refresh inventory. Browser state is a point-in-time observation. |

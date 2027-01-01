@@ -1,0 +1,28 @@
+apiVersion: v2
+name: schema-atlas
+description: SchemaAtlas — Unified Database Portal for guarded, read-only exploration
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.26.0-0"
+home: https://github.com/krishnamanaiducloud/schema-atlas
+sources:
+  - https://github.com/krishnamanaiducloud/schema-atlas
+icon: https://raw.githubusercontent.com/krishnamanaiducloud/schema-atlas/0.1.0/web/mark.svg
+maintainers:
+  - name: krishnamanaiducloud
+keywords:
+  - database
+  - observability
+  - schema
+annotations:
+  artifacthub.io/signKey: |
+    fingerprint: 58B25BCD190E2D6905DCCA4B012EAB6F4B8903FFEE044FB5266FBDC5296379D1
+    url: https://raw.githubusercontent.com/krishnamanaiducloud/schema-atlas/0.1.0/cosign.pub
+  artifacthub.io/category: database
+  artifacthub.io/changes: |
+    - kind: added
+      description: "Read-only database exploration, masked sampling, plan review and shared PostgreSQL sessions for multi-replica deployments."
+  artifacthub.io/images: |
+    - name: schema-atlas
+      image: docker.io/mohankrishna999/schema-atlas:0.1.0

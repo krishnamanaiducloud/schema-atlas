@@ -1,0 +1,217 @@
+{{- $v := .Values -}}
+{{- $name := .Release.Name -}}
+{{- if and (gt (int $v.replicas) 1) (not $v.metadataSecret) }}{{ fail "Multiple replicas require metadataSecret with a shared PostgreSQL url" }}{{ end -}}
+{{- if and (not $v.tls.enabled) (not $v.demo) }}{{ fail "Non-demo deployments require TLS" }}{{ end -}}
+{{- if and $v.ingress.enabled (not $v.ingress.host) }}{{ fail "ingress.host is required" }}{{ end -}}
+{{- $targets := list -}}
+{{- $ids := dict -}}
+{{- $refs := dict -}}
+{{- range $c := $v.connections -}}
+{{- if hasKey $ids $c.id }}{{ fail "Duplicate target ID" }}{{ end -}}
+{{- $_ := set $ids $c.id true -}}
+{{- if and (not $v.demo) (not $c.tls) }}{{ fail "Production targets require TLS" }}{{ end -}}
+{{- $_ := set $refs $c.secret true -}}
+{{- $targets = append $targets (dict "ID" $c.id "Type" $c.type "Host" $c.host "Port" $c.port "Database" $c.database "Secret" $c.secret "Environment" $c.environment "TLS" $c.tls "Mask" ($c.mask | default list) "Rows" (min ($c.rows | default $v.limits.rows) $v.limits.rows) "Timeout" (min ($c.timeoutMs | default $v.limits.timeoutMs) $v.limits.timeoutMs) "Demo" $v.demo "AvailableToAdd" ($c.availableToAdd | default false)) -}}
+{{- end -}}
+{{- $settings := dict "Seconds" $v.auth.sessionSeconds "Retention" $v.retention.events "Days" $v.retention.days "Slow" $v.limits.slowMs "Targets" $targets "Secure" $v.tls.enabled "Demo" $v.demo | toJson -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ $name }}
+data:
+  settings.json: {{ $settings | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ $name }}
+spec:
+  selector: {app.kubernetes.io/instance: {{ $name }}}
+  ports:
+    - {name: portal, port: 8080, targetPort: portal}
+---
+{{ if and (not $v.metadataSecret) (not $v.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ $name }}
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if $v.persistence.storageClass }}
+  storageClassName: {{ $v.persistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests: {storage: {{ $v.persistence.size | quote }}}
+---
+{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ $name }}
+spec:
+  replicas: {{ $v.replicas }}
+  strategy:
+    {{- if $v.metadataSecret }}
+    type: RollingUpdate
+    rollingUpdate: {{ if $v.separateWorkers }}{maxUnavailable: 1, maxSurge: 0}{{ else }}{maxUnavailable: 0, maxSurge: 1}{{ end }}
+    {{- else }}
+    type: Recreate
+    {{- end }}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ $name }}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $name }}
+        app.kubernetes.io/name: schema-atlas
+        app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+      annotations:
+        checksum/config: {{ $settings | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- if $v.serviceAccount.name }}
+      serviceAccountName: {{ $v.serviceAccount.name | quote }}
+      {{- end }}
+      {{- if and $v.separateWorkers (gt (int $v.replicas) 1) }}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {app.kubernetes.io/instance: {{ $name }}}
+      {{- end }}
+      {{- if $v.topologySpread }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ $name }}}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+        {{- with $v.security.uid }}
+        runAsUser: {{ . }}
+        {{- end }}
+        {{- with $v.security.gid }}
+        runAsGroup: {{ . }}
+        {{- end }}
+        {{- with $v.security.fsGroup }}
+        fsGroup: {{ . }}
+        {{- end }}
+      containers:
+        - name: portal
+          image: "{{ $v.image.repository }}{{ if $v.image.digest }}@{{ $v.image.digest }}{{ else }}:{{ $v.image.tag }}{{ end }}"
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources: {{ $v.resources | toJson }}
+          env:
+            - name: SHARED
+              value: {{ not (empty $v.metadataSecret) | quote }}
+          ports:
+            - {name: portal, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /readyz, port: portal, scheme: {{ ternary "HTTPS" "HTTP" $v.tls.enabled }}}
+            periodSeconds: 4
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: portal, scheme: {{ ternary "HTTPS" "HTTP" $v.tls.enabled }}}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: auth, mountPath: /auth, readOnly: true}
+            {{- if $v.tls.enabled }}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            {{- end }}
+            {{- if $v.metadataSecret }}
+            - {name: metadata, mountPath: /metadata, readOnly: true}
+            {{- else }}
+            - {name: data, mountPath: /data}
+            {{- end }}
+            {{- range $ref, $_ := $refs }}
+            - {name: db-{{ $ref }}, mountPath: /targets/{{ $ref }}, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}}
+        - name: auth
+          secret: {secretName: {{ $v.auth.existingSecret }}}
+        {{- if $v.tls.enabled }}
+        - name: tls
+          secret: {secretName: {{ $v.tls.existingSecret }}}
+        {{- end }}
+        {{- if $v.metadataSecret }}
+        - name: metadata
+          secret: {secretName: {{ $v.metadataSecret }}}
+        {{- else }}
+        - name: data
+          persistentVolumeClaim: {claimName: {{ default $name $v.persistence.existingClaim }}}
+        {{- end }}
+        {{- range $ref, $_ := $refs }}
+        - name: db-{{ $ref }}
+          secret:
+            secretName: {{ $ref }}
+            items:
+              - {key: username, path: username}
+              - {key: password, path: password}
+        {{- end }}
+{{ if and $v.pdb.enabled (gt (int $v.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ $name }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ $name }}}
+{{ end }}
+{{ if $v.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ $name }}}
+  policyTypes: [Ingress, Egress]
+  ingress: {{ $v.networkPolicy.ingress | toJson }}
+  egress: {{ $v.networkPolicy.egress | toJson }}
+{{ end }}
+{{ if $v.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ $name }}
+  annotations:
+    nginx.ingress.kubernetes.io/backend-protocol: HTTPS
+spec:
+  {{- if $v.ingress.className }}
+  ingressClassName: {{ $v.ingress.className | quote }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $v.ingress.host | quote }}]
+      secretName: {{ $v.tls.existingSecret }}
+  rules:
+    - host: {{ $v.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: {{ $name }}, port: {name: portal}}
+{{ end }}

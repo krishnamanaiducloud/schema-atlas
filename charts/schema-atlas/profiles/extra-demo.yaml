@@ -1,0 +1,6 @@
+demo: true
+limits:
+  slowMs: 5
+connections:
+  - {id: stock, type: mysql, host: mysql-lab, port: 3306, database: synthetic, secret: atlas-mysql, environment: Synthetic, tls: false}
+  - {id: stockcache, type: valkey, host: valkey-lab, port: 6379, database: stock, secret: atlas-valkey, environment: Synthetic, tls: false}
