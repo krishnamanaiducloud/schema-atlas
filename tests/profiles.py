@@ -11,6 +11,9 @@ def helm(tool,action,values,valid=True):
   items=[d for d in yaml.safe_load_all(r.stdout)if d]
   d=next(d for d in items if d["kind"]=="Deployment")
   spec=d["spec"]["template"]["spec"]
+  assert spec["terminationGracePeriodSeconds"]>=35
+  if "serviceAccount.create=true" not in str(values):assert spec["serviceAccountName"]=="default"
+  if d["spec"]["replicas"]>1:assert d["spec"]["minReadySeconds"]>=5
   assert not spec["automountServiceAccountToken"] and spec["securityContext"]["runAsNonRoot"]
   c=spec["containers"][0]["securityContext"]
   assert c["readOnlyRootFilesystem"] and not c["allowPrivilegeEscalation"] and c["capabilities"]["drop"]==["ALL"]

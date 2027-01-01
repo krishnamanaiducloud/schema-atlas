@@ -34,7 +34,14 @@ def matrix(browser,port,mobile):
   b.click()
  def capture(name):
   assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),(label,name,"overflow")
-  page.screenshot(path=dest/(name+'.png'),full_page=True)
+  # Long mobile audit histories can exceed Chromium's maximum bitmap dimensions.
+  width,height=page.evaluate("[document.documentElement.scrollWidth,document.documentElement.scrollHeight]")
+  if height<=12000:
+   page.screenshot(path=dest/(name+'.png'),full_page=True)
+   return
+  for part,y in enumerate(range(0,height,7000)):
+   suffix=f"-part{part+1:02}" if part else ""
+   page.screenshot(path=dest/(name+suffix+'.png'),full_page=True,clip=dict(x=0,y=y,width=width,height=min(7000,height-y)))
  assert page.locator("#page .card strong").first.inner_text()=="4 / 4"
  for v in views:
   tab(v)

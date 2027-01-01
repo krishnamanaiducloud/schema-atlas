@@ -65,3 +65,15 @@ func TestContract(t *testing.T) {
 		}
 	}
 }
+
+func TestDrainingReadiness(t *testing.T) {
+	draining.Store(true)
+	defer draining.Store(false)
+	for path, want := range map[string]int{"/readyz": 503, "/healthz": 200, "/": 200} {
+		w := httptest.NewRecorder()
+		serve(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != want {
+			t.Errorf("%s returned %d, expected %d", path, w.Code, want)
+		}
+	}
+}

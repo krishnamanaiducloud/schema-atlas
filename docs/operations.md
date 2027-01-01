@@ -8,6 +8,11 @@ An identity Secret named atlas-users must mount users.json when local login is e
 
 ## Scaling and upgrades
 
+Starting with 0.1.3, a terminating pod fails readiness and keeps accepting traffic for six seconds while Kubernetes propagates endpoint changes. The HTTP server then allows active handlers up to 25 seconds to finish, inside the chart’s 40-second grace period. HA requires a replacement to remain ready for five seconds before continuing. Separate workers can roll one replica at a time. Single-instance storage still uses Recreate and has an interruption.
+
+**First upgrade from 0.1.2 or earlier** — Older binaries stop immediately. Schedule a maintenance window or shift traffic to a parallel, independently verified deployment. Rolling back to those versions reintroduces the old behavior. Preserve your reviewed overlays, especially the metadata Secret, security IDs, claim and service account. To move from a managed account to an existing account, set `serviceAccount.create=false` and `serviceAccount.name` to the existing account. When unnamed, 0.1.3 explicitly selects the namespace default with API token mounting disabled. Verify both replicas and run a read before proceeding.
+
+
 - Record the release revision, exact image digest, chart checksum, Secret revision identifiers and a tested restore point. Compare rendered Services, PVCs, TLS and egress before changing anything.
 - Single mode serializes metadata changes to state.json with replace-by-rename. It uses one writer. Keep the original identity and claim. Never mount it read-write in multiple portal replicas.
 - HA requires the atlas-metadata Secret and a reachable writer. The app owns portal_state in its own database. Each state change is serialized by a row lock. There is no dependency on browser affinity. This is a small-installation design. Benchmark audit volume and lock contention before scaling.

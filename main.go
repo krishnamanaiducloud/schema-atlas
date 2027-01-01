@@ -17,8 +17,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"regexp"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -40,6 +43,7 @@ type Config struct {
 var config Config
 var store *Store
 var targets = map[string]a.Target{}
+var draining atomic.Bool
 var cookie = "atlas"
 var privateNote = regexp.MustCompile(`(?i)[\x00-\x1f]|://|bearer\s|(?:password|secret|token|api.?key)\s*[:=]`)
 var slots = make(chan struct{}, 12)
@@ -84,14 +88,30 @@ func main() {
 		log.Fatalf("Metadata unavailable (%T, %s)", err, reason)
 	}
 	srv := http.Server{Addr: ":8080", Handler: http.HandlerFunc(serve), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	// EndpointSlice and proxy updates can lag behind SIGTERM. Keep serving
+	// existing routes while withdrawing readiness, then finish active work.
+	shutdown, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		<-shutdown.Done()
+		draining.Store(true)
+		time.Sleep(6 * time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		done <- srv.Shutdown(ctx)
+	}()
 	if config.Secure {
 		cookie = "__Host-atlas"
 		err = srv.ListenAndServeTLS("/tls/tls.crt", "/tls/tls.key")
 	} else {
 		err = srv.ListenAndServe()
 	}
-	if err != nil {
+	if !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal("Listener failed")
+	}
+	if <-done != nil {
+		log.Fatal("Graceful shutdown deadline exceeded")
 	}
 }
 func users() map[string]User {
@@ -136,6 +156,10 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/readyz" {
+		if draining.Load() {
+			fail(w, 503, "Draining")
+			return
+		}
 		if !config.Identity.valid() || !config.Identity.DisableLocal && len(users()) == 0 || store.db != nil && store.db.Ping(r.Context()) != nil {
 			fail(w, 503, "Unavailable")
 			return

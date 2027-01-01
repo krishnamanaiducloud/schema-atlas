@@ -2,13 +2,13 @@ apiVersion: v2
 name: schema-atlas
 description: SchemaAtlas — Unified Database Portal for guarded, read-only exploration
 type: application
-version: 0.1.2
-appVersion: "0.1.2"
+version: 0.1.3
+appVersion: "0.1.3"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/krishnamanaiducloud/schema-atlas
 sources:
   - https://github.com/krishnamanaiducloud/schema-atlas
-icon: https://raw.githubusercontent.com/krishnamanaiducloud/schema-atlas/0.1.2/web/mark.svg
+icon: https://raw.githubusercontent.com/krishnamanaiducloud/schema-atlas/0.1.3/web/mark.svg
 maintainers:
   - name: krishnamanaiducloud
 keywords:
@@ -18,15 +18,15 @@ keywords:
 annotations:
   artifacthub.io/signKey: |
     fingerprint: 58B25BCD190E2D6905DCCA4B012EAB6F4B8903FFEE044FB5266FBDC5296379D1
-    url: https://raw.githubusercontent.com/krishnamanaiducloud/schema-atlas/0.1.2/cosign.pub
+    url: https://raw.githubusercontent.com/krishnamanaiducloud/schema-atlas/0.1.3/cosign.pub
   artifacthub.io/category: database
   artifacthub.io/changes: |
-    - kind: added
-      description: "Support OIDC group mapping, local TOTP, Secret-backed URIs, constrained installations and three portal replicas."
     - kind: fixed
-      description: "Prevent metadata rewrites on reads and preserve existing local login during upgrades."
+      description: "Drain requests during termination and allow HA endpoints to stabilize before continuing a rollout."
+    - kind: fixed
+      description: "Set the replacement service account explicitly when disabling a chart-managed account."
     - kind: changed
-      description: "Explain advisor findings with observed evidence and distinguish external changes from database writes."
+      description: "Verify continuous reads through the Kubernetes Service during upgrades and rollbacks."
   artifacthub.io/images: |
     - name: schema-atlas
-      image: docker.io/mohankrishna999/schema-atlas:0.1.2
+      image: docker.io/mohankrishna999/schema-atlas:0.1.3

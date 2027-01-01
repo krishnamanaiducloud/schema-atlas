@@ -23,7 +23,7 @@ def check(name,n,phase):
  for p in ps:
   status=p["status"]["containerStatuses"][0]
   assert status["ready"] and not status["restartCount"]
-  if os.getenv("LAB_IMAGE_ID") and phase not in ("0.1.0","to-0.1.1","rollback-to-0.1.0"):
+  if os.getenv("LAB_IMAGE_ID") and phase not in ("0.1.0","to-0.1.1","to-0.1.2","rollback-to-0.1.0"):
    assert status["imageID"]==os.environ["LAB_IMAGE_ID"],"unexpected image"
   spec=p["spec"]
   assert spec["automountServiceAccountToken"] is False and spec["securityContext"]["runAsNonRoot"]

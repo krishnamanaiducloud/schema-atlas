@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+Drain HTTP traffic on termination. Give a replacement endpoint time to stabilize. Select the default service account explicitly when disabling a managed account. Add an in-cluster rollout regression and capture very long browser histories in consecutive screenshots. Use a maintenance window for the initial upgrade from older binaries.
+
 ## 0.1.2
 
 Add OIDC group mapping, local TOTP enrollment through Secrets, guarded database URIs, custom CA and client certificates. Add minimal, constrained and three-replica profiles. Read metadata without rewriting it. Reject corrupted files and invalid preference keys. Improve visible-value search, advisor evidence, offline feedback and external change tracking. See the upgrade and rollback precautions in the chart guide.

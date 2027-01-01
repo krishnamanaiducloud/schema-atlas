@@ -1,6 +1,6 @@
 # SchemaAtlas — Unified Database Portal
 
-**Version 0.1.2** · Linux amd64. This project is independent of Mongo Portal and of all database vendors. Mongo Portal remains supported separately. No existing endpoint, chart or data needs to move.
+**Version 0.1.3** · Linux amd64. This project is independent of Mongo Portal and of all database vendors. Mongo Portal remains supported separately. No existing endpoint, chart or data needs to move.
 
 SchemaAtlas discovers approved databases, inspects collections and tables, samples masked records and explains a restricted set of reads. Every database session should use a dedicated read-only identity. Database mutations, DDL and automatic tuning are unavailable for every role. See [security and privacy](docs/security.md) before connecting any database.
 
@@ -12,7 +12,7 @@ Prepare the namespace, identity and TLS Secrets as described in the [installatio
 
 ```bash
 helm upgrade --install schema-atlas oci://ghcr.io/krishnamanaiducloud/schema-atlas \
-  --version 0.1.2 --namespace schema-atlas --wait --timeout 5m
+  --version 0.1.3 --namespace schema-atlas --wait --timeout 5m
 ```
 
 Choose single-instance, HA, external or synthetic profiles in the [chart guide](charts/schema-atlas/README.md). See [the verification record](docs/certification.md) for the exact test scope.
@@ -57,6 +57,11 @@ docker build --platform linux/amd64 --provenance=false -t local/schema-atlas:rel
 The production Dockerfile builds a static executable with embedded UI assets. Its scratch runtime contains the executable and public CA bundle. Kubernetes authentication is not required by the portal. It has no shell and runs non-root with an immutable root filesystem.
 
 ## Availability
+
+Starting with 0.1.3, a terminating pod fails readiness and keeps accepting traffic for six seconds while Kubernetes propagates endpoint changes. The HTTP server then allows active handlers up to 25 seconds to finish, inside the chart’s 40-second grace period. HA requires a replacement to remain ready for five seconds before continuing. Separate workers can roll one replica at a time. Single-instance storage still uses Recreate and has an interruption.
+
+**First upgrade from 0.1.2 or earlier** — Older binaries stop immediately. Schedule a maintenance window or shift traffic to a parallel, independently verified deployment. Rolling back to those versions reintroduces the old behavior. Preserve your reviewed overlays, especially the metadata Secret, security IDs, claim and service account. To move from a managed account to an existing account, set `serviceAccount.create=false` and `serviceAccount.name` to the existing account. When unnamed, 0.1.3 explicitly selects the namespace default with API token mounting disabled. Verify both replicas and run a read before proceeding.
+
 
 Single mode uses a private directory on a retained PVC with Recreate. HA uses shared PostgreSQL metadata and separate workers. A second portal replica cannot protect a single metadata database from loss. Use a managed PostgreSQL writer with tested promotion, TLS and backups. Starting with 0.1.1, both replicas can initialize an empty metadata schema directly. A transaction-scoped PostgreSQL advisory lock serializes bootstrap. See the [operator guide](docs/operations.md) for prerequisites and troubleshooting.
 

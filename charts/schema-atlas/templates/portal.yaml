@@ -75,6 +75,9 @@ metadata:
   name: {{ $name }}
 spec:
   replicas: {{ $v.replicas }}
+  {{- if and $v.metadataSecret (gt (int $v.replicas) 1) }}
+  minReadySeconds: 5
+  {{- end }}
   strategy:
     {{- if $v.metadataSecret }}
     type: RollingUpdate
@@ -94,9 +97,8 @@ spec:
         checksum/config: {{ $settings | sha256sum }}
     spec:
       automountServiceAccountToken: false
-      {{- if or $v.serviceAccount.name $v.serviceAccount.create }}
-      serviceAccountName: {{ default $name $v.serviceAccount.name | quote }}
-      {{- end }}
+      terminationGracePeriodSeconds: 40
+      serviceAccountName: {{ default (ternary $name "default" $v.serviceAccount.create) $v.serviceAccount.name | quote }}
       {{- if and $v.separateWorkers (gt (int $v.replicas) 1) }}
       affinity:
         podAntiAffinity:

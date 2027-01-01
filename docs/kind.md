@@ -67,8 +67,14 @@ python3 tests/engines.py
 
 The optional MySQL and Valkey services use separate credentials and volumes. Scale the optional StatefulSets back to one before repeating on a paused lab. Use the explicit context and namespace throughout. Only the release named adapter-check should target these database fixtures.
 
-## Edge-case test sequence for 0.1.2
+## Edge-case test sequence for 0.1.3
 
-Use an isolated namespace starting with `schema-atlas-edge` and point all variables at disposable fixtures only. Set LAB_TAG to 0.1.2, LAB_IMAGE_TAG to the exact local tag, LAB_IMAGE_ID to the image ID reported by containerd, EVIDENCE to a new private directory and LAB_HA_PORT and LAB_SINGLE_PORT to the lab relay ports. Verify the image ID independently on both workers before testing. Use the same image for adapter-check. Install Helm executables named helm3 and helm4 and point helm to Helm 4. Use Python with PyYAML, bcrypt, cryptography and Playwright Chromium.
+Use an isolated namespace starting with `schema-atlas-edge` and point all variables at disposable fixtures only. Set LAB_TAG to 0.1.3, LAB_IMAGE_TAG to the exact local tag, LAB_IMAGE_ID to the image ID reported by containerd, EVIDENCE to a new private directory and LAB_HA_PORT and LAB_SINGLE_PORT to the lab relay ports. Verify the image ID independently on both workers before testing. Use the same image for adapter-check. Install Helm executables named helm3 and helm4 and point helm to Helm 4. Use Python with PyYAML, bcrypt, cryptography and Playwright Chromium.
 
 Run tests/lifecycle.py, tests/historical.py, tests/minimal.py, tests/adapter_edges.py and tests/promotion.py separately. The historical test also pulls the earlier public charts. The promotion drill creates its own replication pair. Run tests/edge_browser.py, tests/states.py and tests/engines.py against the seeded lab. Run tests/pressure.py with load, pressure and persistence in that order, then tests/eviction.py. These cases lock the synthetic orders table, replace the metadata pod or evict one lab replica. Keep credential revocation and database interruption tests separate from every positive connection test. Preserve redacted evidence, check retained claims and review test resources before cleanup.
+
+## Continuous Service checks
+
+Run `python3 tests/rolling.py` in the disposable edge lab after loading the release candidate on both workers. The harness requires Go, Docker and the two-worker Kind fixture. It creates separate metadata, starts two portal pods, builds a non-root synthetic client and mounts only the disposable viewer credential and public CA. The client sends fresh HTTPS reads to the Service IP for 82 seconds, validates the same session after rollback and never logs data or credentials. The interface uses a certificate valid for localhost in this test environment.
+
+To check a published package, point LAB_CHART at its verified archive, LAB_PUBLIC_DIGEST at its signed image manifest digest and LAB_IMAGE_ID at the image identifier the runtime reports for the pinned image. Confirm there are requests in both transition windows and no failures. Results apply to the measured cluster and versions. They do not guarantee unbroken connections for earlier binaries or arbitrary infrastructure.
