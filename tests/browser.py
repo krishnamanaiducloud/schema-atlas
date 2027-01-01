@@ -1,5 +1,8 @@
 """Read-only database checks and portal-only UI mutations on the explicitly selected synthetic lab."""
 from pathlib import Path
+import os
+haPort=int(os.environ.get("LAB_HA_PORT","18186"))
+singlePort=int(os.environ.get("LAB_SINGLE_PORT","18187"))
 import sys,os,json,time,hashlib,base64,subprocess as sp
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"lab"))
 from databases import get
@@ -110,6 +113,6 @@ with sync_playwright() as pw:
  der=sp.run(["openssl","pkey","-pubin","-outform","DER"],input=pem,capture_output=True,check=True).stdout
  pin=base64.b64encode(hashlib.sha256(der).digest()).decode()
  b=pw.chromium.launch(args=["--no-sandbox","--ignore-certificate-errors-spki-list="+pin])
- for port in (18186,18187):
+ for port in (haPort,singlePort):
   for mobile in (False,True):matrix(b,port,mobile)
  b.close()

@@ -30,8 +30,13 @@ type Preference struct {
 type Decision struct {
 	Status, Reason, User string
 	Until                int64
+	ReviewedAt           int64
+	BaselineMS           int
+	Samples              int
 }
 type State struct {
+	Pending   map[string]Challenge
+	UsedOTP   map[string]int64
 	Added     map[string]bool
 	Sessions  map[string]Session
 	Failures  map[string][]int64
@@ -91,13 +96,21 @@ func initializeMetadata(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 func (s *Store) change(f func(*State)) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	return s.access(true, f)
+}
+
+// A read must not rewrite the entire state or lock the shared PostgreSQL row.
+func (s *Store) view(f func(*State)) error { return s.access(false, f) }
+func (s *Store) access(write bool, f func(*State)) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	var data []byte
 	var save func([]byte) error
-	if s.db != nil {
+	if s.db != nil && !write {
+		if err := s.db.QueryRow(ctx, "select body from portal_state where id=1").Scan(&data); err != nil {
+			return err
+		}
+	} else if s.db != nil {
 		tx, e := s.db.Begin(ctx)
 		if e != nil {
 			return e
@@ -113,8 +126,16 @@ func (s *Store) change(f func(*State)) error {
 			return tx.Commit(ctx)
 		}
 	} else {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		var err error
 		data, err = os.ReadFile(s.path)
+		if err == nil && len(data) == 0 {
+			return errors.New("empty metadata file")
+		}
+		if !write && err != nil {
+			return err
+		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -127,11 +148,27 @@ func (s *Store) change(f func(*State)) error {
 	}
 	st := State{Sessions: map[string]Session{}, Failures: map[string][]int64{}, Prefs: map[string]Preference{}, Decisions: map[string]Decision{}, Disabled: map[string]bool{}, Labels: map[string]string{}, Audit: []Audit{}}
 	if len(data) > 0 {
+		if strings.TrimSpace(string(data)) == "null" {
+			return errors.New("null metadata")
+		}
 		if e := json.Unmarshal(data, &st); e != nil {
 			return e
 		}
 	}
+	if st.Sessions == nil || st.Failures == nil || st.Prefs == nil || st.Decisions == nil || st.Disabled == nil || st.Labels == nil {
+		return errors.New("invalid metadata map")
+	}
 	now := time.Now().Unix()
+	for k, f := range st.Pending {
+		if f.Until <= now {
+			delete(st.Pending, k)
+		}
+	}
+	for k, until := range st.UsedOTP {
+		if until <= now {
+			delete(st.UsedOTP, k)
+		}
+	}
 	for k, v := range st.Sessions {
 		if v.Expires <= now {
 			delete(st.Sessions, k)
@@ -147,9 +184,15 @@ func (s *Store) change(f func(*State)) error {
 			st.Failures[k] = v
 		}
 	}
-	f(&st)
 	for len(st.Audit) > config.Retention || len(st.Audit) > 0 && st.Audit[0].At < now-int64(config.Days)*86400 {
 		st.Audit = st.Audit[1:]
+	}
+	f(&st)
+	if !write {
+		return nil
+	}
+	if len(st.Audit) > config.Retention {
+		st.Audit = st.Audit[len(st.Audit)-config.Retention:]
 	}
 	b, e := json.Marshal(st)
 	if e != nil {

@@ -15,7 +15,7 @@ def check():
   t["availableToAdd"]=True
   t["timeoutMs"]=2000
  values["auth"]={"sessionSeconds":15}
- values['image']={'repository':'local/schema-atlas','tag':os.environ['LAB_TAG'],'pullPolicy':'Never'}
+ values['image']={'repository':'local/schema-atlas','tag':os.environ.get('LAB_IMAGE_TAG',os.environ['LAB_TAG']),'pullPolicy':'Never'}
  values["security"]={"uid":1000123456,"gid":0,"fsGroup":1000123456}
  targets.append(dict(targets[1],id="wrong-tls",tls=True))
  targets.append(dict(targets[1],id="bad-auth",secret="atlas-fault"))
@@ -28,6 +28,8 @@ def check():
   assert proc.returncode==0
   kube("rollout","status","deployment/portal-check","--timeout=90s")
   pods=json.loads(kube("get","pods","-l","app.kubernetes.io/instance=portal-check","-o","json"))["items"]
+  if os.getenv("LAB_IMAGE_ID"):
+   assert all(p["status"]["containerStatuses"][0]["imageID"]==os.environ["LAB_IMAGE_ID"] for p in pods if not p["metadata"].get("deletionTimestamp"))
   return next(p["metadata"]["name"]for p in pods if p['status']['containerStatuses'][0]['ready'] and 'deletionTimestamp' not in p['metadata'])
  with proxy(upgrade(values),19242):
   c=Client(19242)
@@ -35,8 +37,9 @@ def check():
   for t in s["Targets"]:
    if t['Catalog']:c.call("add",Target=t['ID'])
   c.call("test",Target="orders")
-  for t in ["wrong-tls","bad-auth","unavailable"]:
-   assert 'credentials' in c.call("test",502,Target=t)["error"]
+  for t,expected in [("wrong-tls","TLS"),("bad-auth","Authentication"),("unavailable","TCP")]:
+   error=c.call("test",502,Target=t)["error"]
+   assert expected in error or (t=="unavailable" and "timed out" in error),t
   print("Approved target activation, TLS mismatch, wrong credentials and unavailable service checks passed",flush=True)
   c.call("theme",Value="dark")
   time.sleep(16)

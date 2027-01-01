@@ -27,6 +27,7 @@ func dialMy(t Target, user, pw string) (Adapter, error) {
 	cfg.Addr = t.Addr()
 	cfg.DBName = t.Database
 	cfg.TLS = t.Secure()
+	cfg.DialFunc = t.DialContext
 	cfg.Timeout = 2 * time.Second
 	cfg.ReadTimeout = time.Duration(t.Timeout) * time.Millisecond
 	cfg.WriteTimeout = cfg.ReadTimeout

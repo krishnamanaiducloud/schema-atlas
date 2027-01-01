@@ -29,6 +29,8 @@ func dialPG(t Target, user, pw string) (Adapter, error) {
 	if e != nil {
 		return nil, e
 	}
+	cfg.ConnConfig.DialFunc = t.DialContext
+	cfg.ConnConfig.TLSConfig = t.Secure()
 	cfg.MaxConns = 2
 	p, e := pgxpool.NewWithConfig(context.Background(), cfg)
 	if e != nil {
@@ -62,6 +64,16 @@ func (a *pg) Discover(c context.Context) (Report, error) {
 	}
 	if e = rows.Err(); e != nil {
 		return out, e
+	}
+	var waiting, connected, capacity, days int
+	if err := a.p.QueryRow(c, `SELECT count(*) FILTER (WHERE datname=current_database() AND wait_event_type='Lock'),
+    count(*) FILTER (WHERE backend_type='client backend'), current_setting('max_connections')::int,
+    coalesce((SELECT floor(extract(epoch from now()-stats_reset)/86400)::int FROM pg_stat_database WHERE datname=current_database()),-1)
+    FROM pg_stat_activity`).Scan(&waiting, &connected, &capacity, &days); err == nil {
+		out.Metrics["LockWaits"] = waiting
+		out.Metrics["Connections"] = connected
+		out.Metrics["MaxConnections"] = capacity
+		out.Metrics["StatsAgeDays"] = days
 	}
 	var active int
 	var replica bool

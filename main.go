@@ -29,17 +29,19 @@ var ui embed.FS
 var version string
 
 type M = map[string]any
-type User struct{ Role, Hash string }
+type User struct{ Role, Hash, TOTP string }
 type Config struct {
+	Identity                       Identity
 	Seconds, Retention, Days, Slow int
 	Targets                        []a.Target
-	Secure, Demo                   bool
+	Secure, Demo, RequireTOTP      bool
 }
 
 var config Config
 var store *Store
 var targets = map[string]a.Target{}
 var cookie = "atlas"
+var privateNote = regexp.MustCompile(`(?i)[\x00-\x1f]|://|bearer\s|(?:password|secret|token|api.?key)\s*[:=]`)
 var slots = make(chan struct{}, 12)
 
 func main() {
@@ -56,14 +58,14 @@ func main() {
 		}
 		targets[t.ID] = t
 	}
-	if len(users()) == 0 {
+	if !config.Identity.valid() || !config.Identity.DisableLocal && len(users()) == 0 {
 		log.Fatal("Invalid identity Secret")
 	}
 	var err error
 	db := secret("/metadata/url")
 	if !config.Demo && db != "" {
 		u, e := url.Parse(db)
-		if e != nil || u.Query().Get("sslmode") != "verify-full" || len(u.Query()) != 1 || u.Scheme != "postgresql" || u.Hostname() == "" {
+		if e != nil || u.RawQuery != "sslmode=verify-full" || u.Fragment != "" || u.Scheme != "postgresql" || u.Hostname() == "" {
 			log.Fatal("External metadata requires a verified PostgreSQL TLS URL")
 		}
 	}
@@ -94,12 +96,12 @@ func main() {
 }
 func users() map[string]User {
 	m := map[string]User{}
-	if json.Unmarshal([]byte(secret("/auth/users.json")), &m) != nil {
+	if json.Unmarshal([]byte(secret(authRoot+"users.json")), &m) != nil {
 		return nil
 	}
 	for name, u := range m {
 		cost, err := bcrypt.Cost([]byte(u.Hash))
-		if !a.ID.MatchString(name) || err != nil || cost < 10 || cost > 14 || (u.Role != "admin" && u.Role != "operator" && u.Role != "viewer") {
+		if (config.RequireTOTP || u.TOTP != "") && !regexp.MustCompile("^[A-Z2-7]{32}$").MatchString(u.TOTP) || !a.ID.MatchString(name) || err != nil || cost < 10 || cost > 14 || (u.Role != "admin" && u.Role != "operator" && u.Role != "viewer") {
 			return nil
 		}
 	}
@@ -115,8 +117,8 @@ func send(w http.ResponseWriter, code int, value any) {
 func fail(w http.ResponseWriter, status int, msg string) { send(w, status, M{"error": msg}) }
 
 type Input struct {
-	Action, User, Password, Target, Key, Value string
-	Read                                       a.Request
+	Action, User, Password, OTP, Target, Key, Value string
+	Read                                            a.Request
 }
 
 func serve(w http.ResponseWriter, r *http.Request) {
@@ -134,11 +136,15 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/readyz" {
-		if len(users()) == 0 || store.db != nil && store.db.Ping(r.Context()) != nil {
+		if !config.Identity.valid() || !config.Identity.DisableLocal && len(users()) == 0 || store.db != nil && store.db.Ping(r.Context()) != nil {
 			fail(w, 503, "Unavailable")
 			return
 		}
 		send(w, 200, true)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/auth/") {
+		identityRoute(w, r)
 		return
 	}
 	if r.URL.Path != "/api" {
@@ -178,12 +184,11 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	if c, e := r.Cookie(cookie); e == nil {
 		id = digest(c.Value)
 	}
-	if store.change(func(st *State) { session = st.Sessions[id]; snapshot = *st }) != nil {
+	if store.view(func(st *State) { session = st.Sessions[id]; snapshot = *st }) != nil {
 		fail(w, 503, "Metadata unavailable")
 		return
 	}
-	u := users()[session.User]
-	if session.User == "" || session.Generation != digest(u.Role+u.Hash) {
+	if !validSession(session) {
 		if in.Action == "bootstrap" {
 			send(w, 200, false)
 			return
@@ -212,7 +217,11 @@ func serve(w http.ResponseWriter, r *http.Request) {
 			if label := snapshot.Labels[t.ID]; label != "" {
 				env = label
 			}
-			item := M{"ID": t.ID, "Type": t.Type, "Database": t.Database, "Environment": env, "TLS": t.TLS, "Demo": t.Demo, "Rows": t.Rows, "Timeout": t.Timeout, "Catalog": t.AvailableToAdd && !snapshot.Added[t.ID], "Disabled": snapshot.Disabled[t.ID] || t.AvailableToAdd && !snapshot.Added[t.ID], "Ready": secret("/targets/"+t.Secret+"/password") != "", "Spec": a.Registry[t.Type]}
+			credKey := "password"
+			if t.URI {
+				credKey = "uri"
+			}
+			item := M{"Public": t.Public, "ID": t.ID, "Type": t.Type, "Database": t.Database, "Environment": env, "TLS": t.TLS, "Demo": t.Demo, "Rows": t.Rows, "Timeout": t.Timeout, "Catalog": t.AvailableToAdd && !snapshot.Added[t.ID], "Disabled": snapshot.Disabled[t.ID] || t.AvailableToAdd && !snapshot.Added[t.ID], "Ready": secret("/targets/"+t.Secret+"/"+credKey) != "", "Spec": a.Registry[t.Type]}
 			if session.Role == "admin" {
 				item["Host"] = t.Addr()
 				item["Ref"] = t.Secret
@@ -260,7 +269,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		finish(200, true, func(st *State) { delete(st.Sessions, id) })
 		return
 	case "theme", "favorite", "save", "forget":
-		if len(in.Key) > 128 || len(in.Value) > 4096 || in.Action == "save" && (!exists || !safeSaved(t, in)) {
+		if in.Action == "theme" && in.Value != "light" && in.Value != "dark" || (in.Action == "favorite" || in.Action == "forget") && !validKey(in.Key) || len(in.Key) > 128 || len(in.Value) > 4096 || in.Action == "save" && (!exists || !safeSaved(t, in)) {
 			finish(400, "Only a valid read template can be saved. Do not include credentials.", nil)
 			return
 		}
@@ -278,7 +287,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 					p.Theme = in.Value
 				}
 			case "favorite":
-				if p.Favorites[in.Key] {
+				if in.Value == "remove" || in.Value != "add" && p.Favorites[in.Key] {
 					delete(p.Favorites, in.Key)
 				} else if len(p.Favorites) < 100 {
 					p.Favorites[in.Key] = true
@@ -286,7 +295,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 			case "forget":
 				delete(p.Saved, in.Key)
 			case "save":
-				if len(p.Saved) < 50 {
+				if _, ok := p.Saved[in.Key]; ok || len(p.Saved) < 50 {
 					p.Saved[in.Key] = in.Value
 				}
 			}
@@ -335,12 +344,12 @@ func serve(w http.ResponseWriter, r *http.Request) {
 			}
 		})
 		return
-	case "dismiss", "snooze", "reopen":
+	case "dismiss", "snooze", "reopen", "reviewed":
 		if session.Role == "viewer" {
 			denied()
 			return
 		}
-		if !strings.HasPrefix(in.Key, t.ID+"/") || len(in.Key) > 150 || len(in.Value) > 160 || strings.TrimSpace(in.Value) == "" {
+		if !strings.HasPrefix(in.Key, t.ID+"/") || len(in.Key) > 150 || len(in.Value) > 160 || strings.TrimSpace(in.Value) == "" || privateNote.MatchString(in.Value+in.Key) {
 			finish(400, "A reason is required", nil)
 			return
 		}
@@ -350,6 +359,18 @@ func serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			d := Decision{Status: in.Action, Reason: in.Value, User: session.User}
+			if in.Action == "reviewed" {
+				d.ReviewedAt = time.Now().Unix()
+				for _, item := range st.Audit {
+					if item.Target == t.ID && item.Action == "read" && item.Result == "Completed" && t.ID+"/"+item.Fingerprint == in.Key {
+						d.BaselineMS += item.MS
+						d.Samples++
+					}
+				}
+				if d.Samples > 0 {
+					d.BaselineMS /= d.Samples
+				}
+			}
 			if in.Action == "snooze" {
 				d.Until = time.Now().Add(24 * time.Hour).Unix()
 			}
@@ -390,22 +411,26 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(e, context.DeadlineExceeded):
 			finish(504, "Read timed out", nil)
 		default:
-			finish(502, "Connection or read failed. Check credentials, TLS, permissions and service health.", nil)
+			finish(502, connectionHint(e), nil)
 		}
 		return
 	}
 	finish(200, res, nil)
+}
+func validKey(key string) bool {
+	id, obj, ok := strings.Cut(key, "/")
+	return ok && a.ID.MatchString(id) && a.Name.MatchString(obj)
 }
 func safeSaved(t a.Target, in Input) bool {
 	return a.Name.MatchString(in.Read.Object) && in.Key == t.ID+"/"+in.Read.Object && in.Value == strings.ReplaceAll(a.Registry[t.Type].Example, "{object}", in.Read.Object)
 }
 func execute(ctx context.Context, t a.Target, in Input, rec *Audit) (any, error) {
 	path := "/targets/" + t.Secret + "/"
-	pw := secret(path + "password")
-	if pw == "" {
-		return nil, a.Missing
+	user, pw, e := t.LoadSecret(path)
+	if e != nil {
+		return nil, e
 	}
-	conn, e := a.Registry[t.Type].Dial(t, secret(path+"username"), pw)
+	conn, e := a.Registry[t.Type].Dial(t, user, pw)
 	if e != nil {
 		return nil, e
 	}
@@ -413,7 +438,15 @@ func execute(ctx context.Context, t a.Target, in Input, rec *Audit) (any, error)
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(t.Timeout)*time.Millisecond)
 	defer cancel()
 	if in.Action == "test" {
-		return true, conn.Test(ctx)
+		started := time.Now()
+		if err := conn.Test(ctx); err != nil {
+			return nil, err
+		}
+		if in.Key != "details" {
+			return true, nil
+		}
+		elapsed := time.Since(started).Milliseconds()
+		return M{"Connected": true, "LatencyMS": elapsed, "ServerVersion": a.ServerVersion(ctx, conn), "Capabilities": a.Registry[t.Type].Capabilities, "TLS": t.TLS, "Engine": t.Type, "Public": t.Public}, nil
 	}
 	if in.Action == "discover" {
 		return conn.Discover(ctx)
@@ -456,6 +489,10 @@ func execute(ctx context.Context, t a.Target, in Input, rec *Audit) (any, error)
 	return result, e
 }
 func login(w http.ResponseWriter, in Input) {
+	if config.Identity.DisableLocal {
+		fail(w, 403, "Local login disabled")
+		return
+	}
 	now := time.Now().Unix()
 	u, ok := users()[in.User]
 	name := "unknown"
@@ -484,11 +521,21 @@ func login(w http.ResponseWriter, in Input) {
 			break
 		}
 	}
-	match := bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(in.Password)) == nil && ok
+	match := bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(in.Password)) == nil && ok && allowedCode(u, in.OTP, now)
 	token := random()
-	sess := Session{name, u.Role, random(), digest(u.Role + u.Hash), now + int64(config.Seconds)}
+	sess := Session{name, u.Role, random(), digest(u.Role + u.Hash + u.TOTP), now + int64(config.Seconds)}
 	if store.change(func(st *State) {
 		result := "Denied"
+		if match && u.TOTP != "" {
+			if st.UsedOTP == nil {
+				st.UsedOTP = map[string]int64{}
+			}
+			if st.UsedOTP[name] > now {
+				match = false
+			} else {
+				st.UsedOTP[name] = (now/30 + 1) * 30
+			}
+		}
 		if match {
 			result = "Completed"
 			delete(st.Failures, name)
@@ -503,6 +550,6 @@ func login(w http.ResponseWriter, in Input) {
 		fail(w, 401, "Invalid credentials")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookie, Value: token, HttpOnly: true, Secure: config.Secure, Path: "/", SameSite: http.SameSiteStrictMode, MaxAge: config.Seconds})
+	loginCookie(w, token, config.Seconds)
 	send(w, 200, true)
 }

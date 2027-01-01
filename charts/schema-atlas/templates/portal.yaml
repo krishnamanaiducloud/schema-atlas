@@ -3,6 +3,12 @@
 {{- if and (gt (int $v.replicas) 1) (not $v.metadataSecret) }}{{ fail "Multiple replicas require metadataSecret with a shared PostgreSQL url" }}{{ end -}}
 {{- if and (not $v.tls.enabled) (not $v.demo) }}{{ fail "Non-demo deployments require TLS" }}{{ end -}}
 {{- if and $v.ingress.enabled (not $v.ingress.host) }}{{ fail "ingress.host is required" }}{{ end -}}
+{{- $id := $v.auth.identity -}}
+{{- if and $id.disableLocal (not $id.issuer) }}{{ fail "Disabling local login requires OIDC" }}{{ end -}}
+{{- if and $id.issuer (or (not $id.clientID) (not $id.redirectURL) (not $id.groups) (not $v.tls.enabled)) }}{{ fail "OIDC requires TLS, client ID, redirect URL and a group mapping" }}{{ end -}}
+{{- if and $v.ingress.enabled (not $v.tls.enabled) }}{{ fail "Ingress requires TLS" }}{{ end -}}
+{{- if and $v.serviceAccount.annotations (not $v.serviceAccount.create) }}{{ fail "Set serviceAccount.create to annotate a chart-managed account" }}{{ end -}}
+{{- if and $v.auth.requireTOTP (not $v.tls.enabled) }}{{ fail "TOTP requires TLS" }}{{ end -}}
 {{- $targets := list -}}
 {{- $ids := dict -}}
 {{- $refs := dict -}}
@@ -10,10 +16,24 @@
 {{- if hasKey $ids $c.id }}{{ fail "Duplicate target ID" }}{{ end -}}
 {{- $_ := set $ids $c.id true -}}
 {{- if and (not $v.demo) (not $c.tls) }}{{ fail "Production targets require TLS" }}{{ end -}}
-{{- $_ := set $refs $c.secret true -}}
-{{- $targets = append $targets (dict "ID" $c.id "Type" $c.type "Host" $c.host "Port" $c.port "Database" $c.database "Secret" $c.secret "Environment" $c.environment "TLS" $c.tls "Mask" ($c.mask | default list) "Rows" (min ($c.rows | default $v.limits.rows) $v.limits.rows) "Timeout" (min ($c.timeoutMs | default $v.limits.timeoutMs) $v.limits.timeoutMs) "Demo" $v.demo "AvailableToAdd" ($c.availableToAdd | default false)) -}}
+{{- if and $c.public (or (not $c.tls) (not $c.allowedCIDRs)) }}{{ fail "Public endpoints require TLS and explicit CIDRs" }}{{ end -}}
+{{- if and (or $c.customCA $c.clientCert) (not $c.tls) }}{{ fail "Certificate settings require TLS" }}{{ end -}}
+{{- $keys := dict "uri" ($c.uri | default false) "customCA" ($c.customCA | default false) "clientCert" ($c.clientCert | default false) -}}
+{{- if and (hasKey $refs $c.secret) (not (deepEqual (get $refs $c.secret) $keys)) }}{{ fail "Shared Secret references must use matching key selections" }}{{ end -}}
+{{- $_ := set $refs $c.secret $keys -}}
+{{- $targets = append $targets (dict "URI" ($c.uri | default false) "Public" ($c.public | default false) "CustomCA" ($c.customCA | default false) "ClientCert" ($c.clientCert | default false) "AllowedCIDRs" ($c.allowedCIDRs | default list) "ID" $c.id "Type" $c.type "Host" $c.host "Port" $c.port "Database" $c.database "Secret" $c.secret "Environment" $c.environment "TLS" $c.tls "Mask" ($c.mask | default list) "Rows" (min ($c.rows | default $v.limits.rows) $v.limits.rows) "Timeout" (min ($c.timeoutMs | default $v.limits.timeoutMs) $v.limits.timeoutMs) "Demo" $v.demo "AvailableToAdd" ($c.availableToAdd | default false)) -}}
 {{- end -}}
-{{- $settings := dict "Seconds" $v.auth.sessionSeconds "Retention" $v.retention.events "Days" $v.retention.days "Slow" $v.limits.slowMs "Targets" $targets "Secure" $v.tls.enabled "Demo" $v.demo | toJson -}}
+{{- $settings := dict "RequireTOTP" ($v.auth.requireTOTP | default false) "Identity" $id "Seconds" $v.auth.sessionSeconds "Retention" $v.retention.events "Days" $v.retention.days "Slow" $v.limits.slowMs "Targets" $targets "Secure" $v.tls.enabled "Demo" $v.demo | toJson -}}
+{{ if $v.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ default $name $v.serviceAccount.name | quote }}
+  annotations: {{ $v.serviceAccount.annotations | toJson }}
+automountServiceAccountToken: false
+---
+{{ end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -74,8 +94,8 @@ spec:
         checksum/config: {{ $settings | sha256sum }}
     spec:
       automountServiceAccountToken: false
-      {{- if $v.serviceAccount.name }}
-      serviceAccountName: {{ $v.serviceAccount.name | quote }}
+      {{- if or $v.serviceAccount.name $v.serviceAccount.create }}
+      serviceAccountName: {{ default $name $v.serviceAccount.name | quote }}
       {{- end }}
       {{- if and $v.separateWorkers (gt (int $v.replicas) 1) }}
       affinity:
@@ -137,7 +157,7 @@ spec:
             {{- else }}
             - {name: data, mountPath: /data}
             {{- end }}
-            {{- range $ref, $_ := $refs }}
+            {{- range $ref, $keys := $refs }}
             - {name: db-{{ $ref }}, mountPath: /targets/{{ $ref }}, readOnly: true}
             {{- end }}
       volumes:
@@ -156,13 +176,24 @@ spec:
         - name: data
           persistentVolumeClaim: {claimName: {{ default $name $v.persistence.existingClaim }}}
         {{- end }}
-        {{- range $ref, $_ := $refs }}
+        {{- range $ref, $keys := $refs }}
         - name: db-{{ $ref }}
           secret:
             secretName: {{ $ref }}
             items:
+              {{- if $keys.uri }}
+              - {key: uri, path: uri}
+              {{- else }}
               - {key: username, path: username}
               - {key: password, path: password}
+              {{- end }}
+              {{- if $keys.customCA }}
+              - {key: ca.crt, path: ca.crt}
+              {{- end }}
+              {{- if $keys.clientCert }}
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+              {{- end }}
         {{- end }}
 {{ if and $v.pdb.enabled (gt (int $v.replicas) 1) }}
 ---
@@ -198,7 +229,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   name: {{ $name }}
   annotations:
-    nginx.ingress.kubernetes.io/backend-protocol: HTTPS
+    {{- mergeOverwrite (deepCopy $v.ingress.annotations) (dict "nginx.ingress.kubernetes.io/backend-protocol" "HTTPS") | toYaml | nindent 4 }}
 spec:
   {{- if $v.ingress.className }}
   ingressClassName: {{ $v.ingress.className | quote }}

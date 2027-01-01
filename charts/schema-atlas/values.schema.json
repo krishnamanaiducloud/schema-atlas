@@ -10,7 +10,8 @@
       "type": "object",
       "properties": {
         "repository": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "tag": {
           "type": "string"
@@ -28,21 +29,79 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "tag",
+        "pullPolicy"
+      ]
     },
     "auth": {
       "type": "object",
       "properties": {
         "existingSecret": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
         },
         "sessionSeconds": {
           "type": "integer",
           "minimum": 10,
           "maximum": 86400
+        },
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "pattern": "^$|^https://[^?#]+$"
+            },
+            "clientID": {
+              "type": "string"
+            },
+            "redirectURL": {
+              "type": "string",
+              "pattern": "^$|^https://[^/?#]+/auth/callback$"
+            },
+            "scopes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "groupsClaim": {
+              "type": "string"
+            },
+            "groups": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "operator",
+                  "admin"
+                ]
+              }
+            },
+            "requireMFA": {
+              "type": "boolean"
+            },
+            "disableLocal": {
+              "type": "boolean"
+            }
+          }
+        },
+        "requireTOTP": {
+          "type": "boolean"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "existingSecret",
+        "sessionSeconds"
+      ]
     },
     "tls": {
       "type": "object",
@@ -51,13 +110,22 @@
           "type": "boolean"
         },
         "existingSecret": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "existingSecret"
+      ]
     },
     "metadataSecret": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
     },
     "persistence": {
       "type": "object",
@@ -139,6 +207,26 @@
           },
           "availableToAdd": {
             "type": "boolean"
+          },
+          "uri": {
+            "type": "boolean"
+          },
+          "public": {
+            "type": "boolean"
+          },
+          "customCA": {
+            "type": "boolean"
+          },
+          "clientCert": {
+            "type": "boolean"
+          },
+          "allowedCIDRs": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9:.]+/[1-9][0-9]{0,2}$"
+            }
           }
         },
         "additionalProperties": false,
@@ -174,7 +262,12 @@
           "maximum": 60000
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "rows",
+        "timeoutMs",
+        "slowMs"
+      ]
     },
     "retention": {
       "type": "object",
@@ -190,7 +283,11 @@
           "maximum": 3650
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "events",
+        "days"
+      ]
     },
     "security": {
       "type": "object",
@@ -230,6 +327,15 @@
       "properties": {
         "name": {
           "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "create": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -245,6 +351,12 @@
         },
         "host": {
           "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -287,5 +399,25 @@
     }
   },
   "additionalProperties": false,
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "required": [
+    "metadataSecret",
+    "image",
+    "auth",
+    "limits",
+    "resources",
+    "tls",
+    "security",
+    "retention",
+    "serviceAccount",
+    "replicas",
+    "persistence",
+    "networkPolicy",
+    "ingress",
+    "pdb",
+    "connections",
+    "demo",
+    "topologySpread",
+    "separateWorkers"
+  ]
 }

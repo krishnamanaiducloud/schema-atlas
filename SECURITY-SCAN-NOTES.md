@@ -1,6 +1,6 @@
 # Security scan notes
 
-The SchemaAtlas 0.1.1 Linux amd64 candidate built on December 31, 2026 has manifest digest `sha256:afd296b0a519041296b8b10c1310d4cba495d51a98aeafe5df3f081c92f99480`. Trivy and Grype reported zero image vulnerability matches in the release scans. Syft generated a CycloneDX SBOM. No vulnerability or misconfiguration suppression was added.
+The SchemaAtlas 0.1.2 Linux amd64 candidate built on January 1, 2027 has manifest digest `sha256:64930bc83bb906d36c21bcbacfc00fc119b43992aba7624ff3b2ec5d6b9ae7f1`. Trivy and Grype reported zero image vulnerability matches in the release scans. Syft generated a CycloneDX SBOM. No vulnerability or misconfiguration suppression was added.
 
 **KSV-0125 · Medium · open, unsuppressed.** Trivy flags the chart deployment because docker.io/mohankrishna999/schema-atlas is outside its default list of trusted registries. This is a workload sourcing policy, independent of package CVE counts. The chart identifies the actual Docker Hub repository. The publishing account matched mohankrishna999 during release preparation. Account ownership alone does not establish cluster trust.
 

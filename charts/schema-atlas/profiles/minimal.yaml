@@ -1,0 +1,3 @@
+replicas: 1
+connections: []
+security: {uid: 65532, gid: 65532, fsGroup: 65532}

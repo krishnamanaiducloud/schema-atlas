@@ -18,7 +18,7 @@ func init() {
 	}
 }
 func dialCache(t Target, u, p string) (Adapter, error) {
-	return &cache{t, redis.NewClient(&redis.Options{Addr: t.Addr(), Username: u, Password: p, TLSConfig: t.Secure(), DialTimeout: 2 * time.Second, ContextTimeoutEnabled: true, MaxRetries: -1, DisableIdentity: true})}, nil
+	return &cache{t, redis.NewClient(&redis.Options{Addr: t.Addr(), Username: u, Password: p, Dialer: t.cacheDial, DialTimeout: 2 * time.Second, ContextTimeoutEnabled: true, MaxRetries: -1, DisableIdentity: true})}, nil
 }
 func (a *cache) Close()                       { a.r.Close() }
 func (a *cache) Test(c context.Context) error { return a.r.Ping(c).Err() }

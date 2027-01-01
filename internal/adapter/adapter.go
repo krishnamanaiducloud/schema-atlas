@@ -7,14 +7,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type M = map[string]any
 type Target struct {
+	URI, CustomCA, ClientCert, Public             bool
+	AllowedCIDRs                                  []string
+	authSource                                    string
+	srv, restrict                                 bool
+	secure                                        *tls.Config
 	ID, Type, Host, Database, Environment, Secret string
 	Port, Timeout, Rows                           int
 	TLS, Demo, AvailableToAdd                     bool
@@ -79,6 +86,9 @@ func (t Target) Validate() error {
 }
 func (t Target) Addr() string { return fmt.Sprintf("%s:%d", t.Host, t.Port) }
 func (t Target) Secure() *tls.Config {
+	if t.secure != nil {
+		return t.secure.Clone()
+	}
 	if t.TLS {
 		return &tls.Config{ServerName: t.Host, MinVersion: tls.VersionTLS12}
 	}
@@ -121,6 +131,17 @@ func (t Target) Clean(m M) M {
 	}
 	return out
 }
+func matches(row M, search string) bool {
+	if search == "" {
+		return true
+	}
+	for _, v := range row {
+		if strings.Contains(strings.ToLower(fmt.Sprint(v)), strings.ToLower(search)) {
+			return true
+		}
+	}
+	return false
+}
 func (t Target) Finish(rows []M, r Request) (Result, error) {
 	out := Result{Rows: []M{}}
 	for _, row := range rows {
@@ -129,7 +150,7 @@ func (t Target) Finish(rows []M, r Request) (Result, error) {
 		if err != nil || len(b) > 65536 {
 			return Result{}, Large
 		}
-		if r.Search == "" || strings.Contains(strings.ToLower(string(b)), strings.ToLower(r.Search)) {
+		if matches(row, r.Search) {
 			out.Rows = append(out.Rows, row)
 		}
 	}
@@ -139,10 +160,13 @@ func (t Target) Finish(rows []M, r Request) (Result, error) {
 			if r.Desc {
 				a, b = b, a
 			}
-			var x, y float64
-			_, e := fmt.Sscan(fmt.Sprint(a), &x)
-			_, f := fmt.Sscan(fmt.Sprint(b), &y)
-			if e == nil && f == nil {
+			x, e := strconv.ParseFloat(fmt.Sprint(a), 64)
+			y, f := strconv.ParseFloat(fmt.Sprint(b), 64)
+			nx, ny := e == nil && !math.IsNaN(x), f == nil && !math.IsNaN(y)
+			if nx != ny {
+				return nx
+			}
+			if nx {
 				return x < y
 			}
 			return fmt.Sprint(a) < fmt.Sprint(b)

@@ -1,4 +1,15 @@
-# Adding a database adapter
+# Database adapters
+
+## Connection checklist for 0.1.2
+
+1. Register the database host, port, schema or database, reader Secret and mask list in a reviewed values overlay. The Secret holds separate username and password keys or one URI when the target sets `uri: true`. See the [scheme and certificate matrix](../charts/schema-atlas/README.md#identity-and-connection-settings).
+2. Keep the host and database identical in the Secret and the registration. For public targets require TLS and explicit approved address ranges. Verify DNS, server SAN, CA and reader grants from the deployment network. Set a server-side statement timeout. Enable client certificates only after provisioning both certificate and key.
+3. Test the handshake, refresh the inventory, compare a bounded read and a masked export against known counts and inspect audit results. During rotation retain the old identity until every replica accepts the replacement. A changed Secret may take more than a minute to reach a pod. Never log a connection URI.
+4. PostgreSQL, MySQL and MariaDB expose approved tables. MongoDB exposes collections. Redis and Valkey expose bounded key metadata in database 0. Cache values remain unavailable. Query examples in the portal reflect the driver. Use the relevant native database tools for administration, backup and recovery.
+
+See the [test matrix](certification.md) for unsupported providers and the exact limits of the six protocol tests.
+
+## Adding a database adapter
 
 The portal uses a Go registry. The registry exposes driver capabilities, operating instructions and an example through authenticated state. Core handlers own identity, connection lookup, audit, deadlines and exports. A driver owns its query grammar and the mapping from native data to the shared report.
 

@@ -66,3 +66,9 @@ python3 tests/engines.py
 ```
 
 The optional MySQL and Valkey services use separate credentials and volumes. Scale the optional StatefulSets back to one before repeating on a paused lab. Use the explicit context and namespace throughout. Only the release named adapter-check should target these database fixtures.
+
+## Edge-case test sequence for 0.1.2
+
+Use an isolated namespace starting with `schema-atlas-edge` and point all variables at disposable fixtures only. Set LAB_TAG to 0.1.2, LAB_IMAGE_TAG to the exact local tag, LAB_IMAGE_ID to the image ID reported by containerd, EVIDENCE to a new private directory and LAB_HA_PORT and LAB_SINGLE_PORT to the lab relay ports. Verify the image ID independently on both workers before testing. Use the same image for adapter-check. Install Helm executables named helm3 and helm4 and point helm to Helm 4. Use Python with PyYAML, bcrypt, cryptography and Playwright Chromium.
+
+Run tests/lifecycle.py, tests/historical.py, tests/minimal.py, tests/adapter_edges.py and tests/promotion.py separately. The historical test also pulls the earlier public charts. The promotion drill creates its own replication pair. Run tests/edge_browser.py, tests/states.py and tests/engines.py against the seeded lab. Run tests/pressure.py with load, pressure and persistence in that order, then tests/eviction.py. These cases lock the synthetic orders table, replace the metadata pod or evict one lab replica. Keep credential revocation and database interruption tests separate from every positive connection test. Preserve redacted evidence, check retained claims and review test resources before cleanup.

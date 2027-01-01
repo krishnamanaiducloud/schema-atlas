@@ -1,5 +1,8 @@
 """Supplemental browser checks. Requires a dedicated seeded lab and test identities."""
 from pathlib import Path
+import os
+haPort=int(os.environ.get("LAB_HA_PORT","18186"))
+singlePort=int(os.environ.get("LAB_SINGLE_PORT","18187"))
 import sys,os,json,hashlib,base64,subprocess as sp
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"lab"))
 from databases import get,ns,context
@@ -13,7 +16,7 @@ def start(browser,role):
  if role=="admin":p.clock.install()
  p.on("pageerror",lambda e:errors.append(e.name))
  p.on("response",lambda r:responses.append(r.status) if r.status>=400 else None)
- p.goto("https://localhost:18186/")
+ p.goto(f"https://localhost:{haPort}/")
  p.locator("[name=user]").fill(role)
  p.locator("[name=password]").fill(get("lab-browser",role))
  p.locator("#login button").click()

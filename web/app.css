@@ -521,3 +521,7 @@ progress {
     overflow-wrap: anywhere;
   }
 }
+
+#localAuth { display:grid; gap:1rem; }
+#sso { display:block; padding:.85rem 1rem; border:1px solid currentColor; text-align:center; font-weight:600; border-radius:.65rem; }
+#login [hidden] { display:none !important; }

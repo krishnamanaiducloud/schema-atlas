@@ -50,6 +50,7 @@ const paths = [
 ];
 let state,
   reports = {},
+  previousReports = {},
   current,
   object,
   view,
@@ -99,6 +100,7 @@ function signout() {
   pending++;
   state = null;
   reports = {};
+  previousReports = {};
   lastRead = result = null;
   refreshID++;
   $("#shell").hidden = true;
@@ -106,9 +108,10 @@ function signout() {
   $("#page").replaceChildren();
   $("#login").reset();
   $("dialog").close();
-  $("#login input").focus();
+  if ($("#localAuth").hidden) $("#sso").focus(); else $("#login input").focus();
 }
 async function api(Action, data = {}) {
+  if (!navigator.onLine) throw Error("Browser offline. Reconnect and refresh to check the latest data.");
   const res = await fetch("/api", {
     method: "POST",
     headers: {
@@ -118,7 +121,7 @@ async function api(Action, data = {}) {
     },
     body: JSON.stringify({ Action, ...data }),
   });
-  const obj = await res.json();
+  const obj = await res.json().catch(() => { throw Error("Unexpected server response. Check the gateway and retry."); });
   if (res.status === 401 && Action !== "login") signout();
   if (!res.ok) throw Error(obj.error || "Service unavailable");
   return obj;
@@ -152,6 +155,7 @@ async function refresh() {
     }),
   );
   if (id !== refreshID) return;
+  previousReports = reports;
   reports = cache;
   render();
 }
@@ -183,8 +187,72 @@ function allSlow() {
   }
   return [...groups.values()];
 }
+// Keep one successful observation for comparison. Never persist inventory in a browser.
+function observedFindings() {
+  const list = [];
+  for (const t of state.Targets) {
+    if (t.Disabled || !reports[t.ID] || reports[t.ID].error) continue;
+    const report = reports[t.ID], m = report.Metrics || {};
+    function review(key, title, evidence, risk, change, verify, o, confidence = "Medium") {
+      list.push({
+        id: t.ID + "/" + key + (o ? "/" + o.Name : ""), t, o: o?.Name,
+        title, severity: "Review", evidence, risk, confidence, change, verify,
+        rollback: "Diagnostic only. Keep the prior configuration and restore it if a separately approved change regresses this measure.",
+      });
+    }
+    if (m.LockWaits > 0)
+      review("waits","Sessions waiting for locks",m.LockWaits + " visible sessions waiting on a lock.",
+        "Blocked reads can exceed the query deadline.","Review transaction duration with the database owner before intervening.",
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+    if (m.MaxConnections > 0 && m.Connections >= .85 * m.MaxConnections)
+      review("capacity","Connection capacity pressure",m.Connections + " of " + m.MaxConnections + " server connection slots observed.",
+        "New clients may be refused. This is server utilization, not client pool saturation.",
+        "Compare active and idle sessions before changing the pool size.",
+        "SELECT count(*), current_setting('max_connections') FROM pg_stat_activity WHERE backend_type = 'client backend'");
+    const prev = previousReports[t.ID];
+    if (report.Backup === "Overdue" || report.Backup === "Failed")
+      review("backup","Backup needs attention","Reported backup status " + report.Backup,
+        "Recovery objectives may be missed.","Review the backup job and restore a disposable copy.",
+        "Compare the latest successful recovery point with the approved schedule.");
+    for (const obj of objects(t)) {
+      const old = prev?.Objects?.find(x => x.Name === obj.Name && x.Database === obj.Database);
+      if (old && old.Bytes > 0 && obj.Bytes >= old.Bytes * 1.25 && obj.Bytes - old.Bytes >= 1048576)
+        review("growth","Storage growth since refresh",old.Bytes + " to " + obj.Bytes + " bytes between inventory samples.",
+          "Capacity projections need a longer time window.","Compare size changes with planned imports and index builds.",
+          "Refresh inventory and check the reported byte count.",obj);
+      if (old && old.Fields?.length && obj.Fields?.length && JSON.stringify(old.Fields) !== JSON.stringify(obj.Fields))
+        review("schema","Observed fields changed","The field list for " + obj.Name + " changed between refreshes.",
+          "Sampling or permissions may alter the observed fields.","Compare with the expected schema and migration log before taking action.",
+          "Repeat discovery using the same reader identity.",obj,"Low");
+      if (t.Type === "postgres" && m.StatsAgeDays >= 30 && obj.Count >= 1000) {
+        const unused = (obj.Indexes || []).filter(i => i.Scans === 0 && i.Valid && !i.Unique && !i.Partial && !i.Expression);
+        if (unused.length) review("unused","Index usage needs review",unused.map(i=>i.Name).join(", ") + " reported zero scans. Database statistics age is " + m.StatsAgeDays + " days.",
+          "The index may be recent or used by infrequent reports. Statistics age is not index age.",
+          "Check creation time, constraints and a full workload cycle. Do not drop automatically.",
+          "SELECT indexrelname, idx_scan FROM pg_stat_user_indexes",obj,"Low");
+      }
+    }
+    const reads = audit().filter(e => e.Target === t.ID && ["read","export","explain"].includes(e.Action));
+    const tooLarge = reads.find(e => e.Result === "Request Entity Too Large" || e.Result === "Content Too Large");
+    if (tooLarge) review("oversize","Result exceeded a safety limit",tooLarge.Action + " rejected at " + date(tooLarge.At),
+      "Large responses increase memory and transfer costs.","Reduce the page size or use a more selective read.",
+      "Repeat the bounded read and confirm a successful audit entry.");
+    const latest = new Map();
+    for (const e of reads) if (e.Fingerprint && e.Result === "Completed" && !latest.has(e.Fingerprint)) latest.set(e.Fingerprint,e);
+    for (const e of latest.values()) {
+      if (t.Type !== "postgres" || !/\bSort\b/.test(e.Plan || "") || !/Seq Scan/.test(e.Plan) || !e.Field) continue;
+      const obj = objects(t).find(x=>x.Name === e.Object);
+      if (obj && !obj.Indexes?.some(i=>i.Keys?.[0] === e.Field))
+        review("sort","Sort after sequential scan",e.Plan,
+          "The portal also orders by physical row position. A sort alone does not justify an index.",
+          "Compare the filtered row count and sort costs with the application workload.",
+          "Run Explain with a representative read and compare plan nodes.",obj,"Low");
+    }
+  }
+  return list;
+}
 function findings() {
-  const f = [];
+  const f = observedFindings();
   for (const t of state.Targets) {
     if (t.Disabled) continue;
     if (!t.TLS)
@@ -477,7 +545,7 @@ function connections() {
       .map((t) =>
         box(
           t.ID,
-          `<p>${esc(t.Type)} · ${esc(t.Database)} · ${esc(t.Environment)}</p>${t.Spec.Capabilities.map(pill).join("")}<p>Credential reference ${t.Ready ? "mounted" : "missing"}${admin() ? ` · ${esc(t.Ref)} · ${esc(t.Host)}` : ""}. TLS ${t.TLS ? "on" : "off"}. Read-only. ${t.Timeout} ms · ${t.Rows} rows.</p>${admin() ? (t.Catalog ? button("add", "Add connection", t.ID) : `<div class="actions">${button("label", "Edit label", t.ID)}${button(t.Disabled ? "enable" : "disable", t.Disabled ? "Enable" : "Disable", t.ID)}</div>`) : "<small>Only administrators can change this connection.</small>"}`,
+          `<p>${esc(t.Type)} · ${esc(t.Database)} · ${esc(t.Environment)}</p>${t.Spec.Capabilities.map(pill).join("")}${t.Public ? '<p role="note">Public endpoint · TLS and address restrictions apply. Prefer a private link.</p>' : ""}<p>Credential reference ${t.Ready ? "mounted" : "missing"}${admin() ? ` · ${esc(t.Ref)} · ${esc(t.Host)}` : ""}. TLS ${t.TLS ? "on" : "off"}. Read-only. ${t.Timeout} ms · ${t.Rows} rows.</p>${admin() ? (t.Catalog ? button("add", "Add connection", t.ID) : `<div class="actions">${button("label", "Edit label", t.ID)}${button(t.Disabled ? "enable" : "disable", t.Disabled ? "Enable" : "Disable", t.ID)}</div>`) : "<small>Only administrators can change this connection.</small>"}`,
         ),
       )
       .join("") +
@@ -573,6 +641,18 @@ function decision(f) {
   const d = state.Decisions?.[f.id];
   return d && (!d.Until || d.Until > Date.now() / 1000) ? d : null;
 }
+function reviewSummary(f, d) {
+  if (!d) return "Open · Manual review only";
+  if (d.Status !== "reviewed") return esc(d.Status + " · " + d.Reason);
+  const samples = audit().filter(e => e.Action === "read" && e.Result === "Completed" &&
+    e.Target + "/" + e.Fingerprint === f.id && e.At > d.ReviewedAt);
+  const label = "External change recorded · " + d.Reason;
+  if (!d.Samples) return esc(label);
+  const base = " · Before " + d.BaselineMS + " ms (" + d.Samples + " reads)";
+  if (!samples.length) return esc(label + base + " · Awaiting comparable reads");
+  const mean = Math.round(samples.reduce((a, e) => a + e.MS, 0) / samples.length);
+  return esc(label + base + " · After " + mean + " ms (" + samples.length + " reads) · Observed means, including connection time.");
+}
 function advisor() {
   const list = findings().filter(
     (f) =>
@@ -600,7 +680,7 @@ function advisor() {
             .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`)
             .join(
               "",
-            )}</dl><p>${d ? esc(d.Status + " · " + d.Reason) : "Open · Manual review only"}</p><div class="actions">${button("copy", "Copy guidance", f.id)}${operator() ? (d ? button("reopen", "Reopen", f.id) : button("dismiss", "Dismiss", f.id) + button("snooze", "Snooze 24h", f.id)) : "<small>Only operators and administrators can change review status.</small>"}</div>`,
+            )}</dl><p>${reviewSummary(f, d)}</p><div class="actions">${button("copy", "Copy guidance", f.id)}${operator() ? (d ? button("reopen", "Reopen", f.id) : button("dismiss", "Dismiss", f.id) + button("snooze", "Snooze 24h", f.id) + button("reviewed", "Record external change", f.id)) : "<small>Only operators and administrators can change review status.</small>"}</div>`,
         );
       })
       .join("") ||
@@ -728,7 +808,7 @@ function extra() {
               ],
               targets.map((t) => [
                 link("connections", t.ID, t.ID),
-                t.TLS ? "Verified on connection" : "Off · review",
+                t.TLS ? (reports[t.ID]?.at ? "Verified on connection" : "Configured · unverified") : "Off · review",
                 t.Ready ? "Mounted" : "Missing",
                 esc(reports[t.ID]?.Users?.[0]?.Name || "Not reported"),
                 link("advisor", "Review", t.ID),
@@ -1010,9 +1090,12 @@ async function action(cmd, key) {
         message("Enable this connection before testing.", true);
         return;
       }
-      await api(cmd, { Target: key });
-      message("Connection verified · " + key);
+      const diagnostic = await api(cmd, { Target: key, Key: "details" });
+      message("Connection verified · " + key + " · " + diagnostic.LatencyMS + " ms · " + (diagnostic.TLS ? "TLS verified" : "Demo transport") + " · Server version " + diagnostic.ServerVersion);
       return;
+    case "favorite":
+      data.Value = state.Preferences.Favorites?.[key] ? "remove" : "add";
+      break;
     case "theme":
       data.Value = state.Preferences.Theme === "dark" ? "light" : "dark";
       break;
@@ -1038,11 +1121,12 @@ async function action(cmd, key) {
       return refresh();
     }
     case "dismiss":
+    case "reviewed":
     case "snooze":
     case "reopen": {
       const val = await ask(
         cmd + " finding",
-        "Enter a short, non-sensitive reason. Other users can see this decision.",
+        cmd === "reviewed" ? "Record work already performed by your DBA. This portal never applies database changes. Enter a non-sensitive note." : "Enter a short, non-sensitive reason. Other users can see this decision.",
         "Reason",
       );
       if (!val) return;
@@ -1087,6 +1171,7 @@ $("#login").onsubmit = async (e) => {
     await api("login", {
       User: form.elements.user.value,
       Password: form.elements.password.value,
+      OTP: form.elements.otp.value,
     });
     form.reset();
     state = await api("session");
@@ -1094,6 +1179,7 @@ $("#login").onsubmit = async (e) => {
   } catch (e) {
     $("#loginError").textContent = e.message;
     form.elements.password.value = "";
+    form.elements.otp.value = "";
   } finally {
     b.disabled = false;
   }
@@ -1154,10 +1240,19 @@ setInterval(() => {
     $("#fresh").textContent =
       "Inventory is over one minute old. Refresh to update.";
 }, 1000);
-api("bootstrap")
+fetch("/auth/options").then(r => {
+  if (!r.ok) throw Error();
+  return r.json();
+}).then(opts => {
+  $("#sso").hidden = !opts.sso;
+  $("#localAuth").hidden = !opts.local;
+  $("#otpField").hidden = !(opts.totp || opts.otpOptional);
+  $("#login input[name=otp]").required = opts.local && opts.totp;
+  return api("bootstrap");
+})
   .then((v) => {
     if (!v) return signout();
     state = v;
     return startState();
   })
-  .catch(() => signout());
+  .catch(() => { signout(); $("#loginError").textContent = "Sign-in service unavailable. Refresh to retry."; });

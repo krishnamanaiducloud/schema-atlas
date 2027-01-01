@@ -1,5 +1,8 @@
 """Non-destructive restore drills, synthetic namespace only. Never emit dumps, credentials or raw driver errors."""
 from pathlib import Path
+import os
+haPort=int(os.environ.get("LAB_HA_PORT","18186"))
+singlePort=int(os.environ.get("LAB_SINGLE_PORT","18187"))
 import sys,os,time,json,subprocess as sp,hashlib,secrets
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lab'))
 from client import Client
@@ -51,7 +54,7 @@ def cache():
  assert result.splitlines()[0]=='32'
  print('Redis RDB restored in an isolated Unix socket, 32 keys',result.splitlines()[-1][:64],flush=True)
 def outage():
- c=Client(18186);c.login('admin')
+ c=Client(haPort);c.login('admin')
  try:
   psql('alter role atlas_reader nologin')
   c.call("test",502,Target="orders")

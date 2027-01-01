@@ -20,7 +20,21 @@ func init() {
 	Register("mongodb", Spec{dialMongo, []string{"browse", "query", "explain", "indexes", "advisor", "replication", "metrics"}, "[{\"$match\":{}}]", "MongoDB · one $match stage with scalar equality on ordinary fields. Read from primary. Server enforces the final limit."})
 }
 func dialMongo(t Target, u, p string) (Adapter, error) {
-	cfg := options.Client().SetHosts([]string{t.Addr()}).SetServerSelectionTimeout(3 * time.Second).SetMaxPoolSize(3).SetAuth(options.Credential{Username: u, Password: p, AuthSource: t.Database}).SetTLSConfig(t.Secure())
+	source := t.Database
+	if t.authSource != "" {
+		source = t.authSource
+	}
+	cfg := options.Client()
+	if t.srv {
+		cfg.ApplyURI("mongodb+srv://" + t.Host + "/")
+	} else {
+		cfg.SetHosts([]string{t.Addr()})
+	}
+	tc := t.Secure()
+	if tc != nil {
+		tc.ServerName = ""
+	}
+	cfg.SetDialer(t).SetServerSelectionTimeout(3 * time.Second).SetMaxPoolSize(3).SetAuth(options.Credential{Username: u, Password: p, AuthSource: source}).SetTLSConfig(tc)
 	conn, e := mongo.Connect(cfg)
 	if e != nil {
 		return nil, e

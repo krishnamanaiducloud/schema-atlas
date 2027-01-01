@@ -14,7 +14,7 @@
         <img src="mark.svg" width="48" alt="" />
         <h1>SchemaAtlas</h1>
         <p>Unified Database Portal</p>
-        <label
+        <a id="sso" href="/auth/login" hidden>Sign in with your organization</a><div id="localAuth" hidden><label
           >Username<input
             name="user"
             autocomplete="username"
@@ -27,7 +27,7 @@
             autocomplete="current-password"
             maxlength="72"
             required /></label
-        ><button class="primary">Sign in</button>
+        ><label id="otpField" hidden>Authenticator code<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" /></label><button class="primary">Sign in</button></div>
         <p role="alert" id="loginError"></p>
       </form>
     </section>
@@ -44,7 +44,7 @@
       <div class="workspace">
         <header>
           <button id="menu" aria-label="Toggle navigation">☰</button>
-          <div id="trail"></div>
+          <div id="trail" role="navigation" aria-label="Breadcrumb"></div>
           <div id="tools"></div>
         </header>
         <main id="content" tabindex="-1">
@@ -55,9 +55,9 @@
         </main>
       </div>
     </div>
-    <dialog>
+    <dialog aria-labelledby="decision-title">
       <form id="decision">
-        <h2></h2>
+        <h2 id="decision-title"></h2>
         <p></p>
         <label><span></span><input maxlength="150" required /></label>
         <div class="actions">

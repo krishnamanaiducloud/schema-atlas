@@ -12,8 +12,9 @@ class Client:
   req=urllib.request.Request(f"https://localhost:{self.port}/api",data=json.dumps(dict(Action=action,**payload)).encode(),headers=hdr)
   try:r=self.send.open(req,timeout=18)
   except urllib.error.HTTPError as e:r=e
-  assert r.status==expected,(action,r.status,expected)
-  data=json.load(r)
+  with r:
+   data=json.load(r)
+   assert r.status==expected,(action,r.status,expected)
   if action=="session" and r.status==200:self.token=data["CSRF"]
   return data
  def login(self,name):

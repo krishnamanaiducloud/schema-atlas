@@ -1,5 +1,8 @@
 """Lab-only checks. Refuse to interrupt workloads outside this project's fresh namespace."""
 from pathlib import Path
+import os
+haPort=int(os.environ.get("LAB_HA_PORT","18186"))
+singlePort=int(os.environ.get("LAB_SINGLE_PORT","18187"))
 import sys,os,time,json,subprocess as sp,contextlib
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lab'))
 from client import Client
@@ -79,7 +82,7 @@ def mongo():
  else:raise RuntimeError("No new primary")
  elapsed=time.monotonic()-start
  kube('rollout','status','sts/docs','--timeout=120s')
- c=Client(18186);c.login('admin')
+ c=Client(haPort);c.login('admin')
  for i in range(15):
   try:
    data=c.call('read',Target='documents',Read=dict(Object='customers',Limit=100,Timeout=5000))
@@ -91,6 +94,6 @@ def mongo():
 if __name__=='__main__':
  for arg in sys.argv[1:]:
   if arg=='auth':
-   for port in [18186,18187]:auth(port)
+   for port in [haPort,singlePort]:auth(port)
   if arg=='portal':failover()
   if arg=='mongo':mongo()

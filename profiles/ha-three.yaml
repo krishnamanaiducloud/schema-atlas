@@ -1,0 +1,4 @@
+replicas: 3
+metadataSecret: atlas-metadata
+separateWorkers: false
+topologySpread: true

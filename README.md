@@ -1,16 +1,18 @@
 # SchemaAtlas — Unified Database Portal
 
-**Version 0.1.1** · Linux amd64. This project is independent of Mongo Portal and of all database vendors. Mongo Portal remains supported separately. No existing endpoint, chart or data needs to move.
+**Version 0.1.2** · Linux amd64. This project is independent of Mongo Portal and of all database vendors. Mongo Portal remains supported separately. No existing endpoint, chart or data needs to move.
 
 SchemaAtlas discovers approved databases, inspects collections and tables, samples masked records and explains a restricted set of reads. Every database session should use a dedicated read-only identity. Database mutations, DDL and automatic tuning are unavailable for every role. See [security and privacy](docs/security.md) before connecting any database.
 
 ## Install the Helm chart
 
+Use the commands below after publication. For a local candidate, use [the isolated Kind procedure](docs/kind.md). Check the version and verification scope in [the certification record](docs/certification.md).
+
 Prepare the namespace, identity and TLS Secrets as described in the [installation guide](charts/schema-atlas/README.md). Add only approved read-only targets. A default install has no credentials or database fixtures.
 
 ```bash
 helm upgrade --install schema-atlas oci://ghcr.io/krishnamanaiducloud/schema-atlas \
-  --version 0.1.1 --namespace schema-atlas --wait --timeout 5m
+  --version 0.1.2 --namespace schema-atlas --wait --timeout 5m
 ```
 
 Choose single-instance, HA, external or synthetic profiles in the [chart guide](charts/schema-atlas/README.md). See [the verification record](docs/certification.md) for the exact test scope.
@@ -62,3 +64,7 @@ Single mode uses a private directory on a retained PVC with Recreate. HA uses sh
 ### PostgreSQL initialization regression
 
 Use an isolated test database with permission to create schemas. Supply a dedicated connection URL through the SCHEMA_ATLAS_TEST_DATABASE_URL environment variable using your secret manager. Run `go test -race -count=10 -run '^TestPostgresConcurrentBootstrap$' .` and verify the test ran without skips. Each iteration creates a unique schema, starts 12 stores concurrently, checks that all updates persist across a reopen and removes the test schema. The normal unit suite skips this integration test when no test connection is configured.
+
+## Identity and advisor workflows
+
+See [SSO, administrator-managed local MFA, Secret-backed URIs and cloud limits](charts/schema-atlas/README.md#identity-and-connection-settings). Local accounts can enroll in stages. Enforce complete enrollment with `auth.requireTOTP=true`. The Performance Advisor only records decisions. Operators can record an external DBA change and compare observed read times on the same fingerprint. Measurements include connection setup and cannot prove causality.

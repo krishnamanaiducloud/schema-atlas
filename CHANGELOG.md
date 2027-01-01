@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+Add OIDC group mapping, local TOTP enrollment through Secrets, guarded database URIs, custom CA and client certificates. Add minimal, constrained and three-replica profiles. Read metadata without rewriting it. Reject corrupted files and invalid preference keys. Improve visible-value search, advisor evidence, offline feedback and external change tracking. See the upgrade and rollback precautions in the chart guide.
+
 ## 0.1.1
 
 Serialize initial PostgreSQL table creation and seeding with a transaction-scoped advisory lock. Concurrent startup now uses one shared metadata row. Add a PostgreSQL concurrency and persistence regression test.

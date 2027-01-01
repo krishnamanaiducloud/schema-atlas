@@ -4,7 +4,7 @@
 
 Read the [chart guide](../charts/schema-atlas/README.md). Use an isolated namespace, a reviewed host allowlist and least-privilege database readers. Prepare a TLS certificate with the portal hostname in its SANs. Use an external secrets controller or a restricted Kubernetes Secret workflow. Test DNS, certificate trust and access from the target namespace. Never pass passwords through Helm, shell arguments or logs.
 
-An identity Secret named atlas-users must mount a single users.json key. Its JSON object maps lowercase account IDs to Role and Hash. Hash is a bcrypt verifier with cost 10 through 14. Use individual accounts. Rotate the demo identities before any use beyond the isolated fixture lab. Disable access to the Kubernetes API from portal pods, restrict exec privileges and encrypt Kubernetes Secrets at rest.
+An identity Secret named atlas-users must mount users.json when local login is enabled, including an individual TOTP seed for each enrolled account, and client-secret for OIDC. Its JSON object maps lowercase account IDs to Role and Hash. Hash is a bcrypt verifier with cost 10 through 14. Use individual accounts. Rotate the demo identities before any use beyond the isolated fixture lab. Disable access to the Kubernetes API from portal pods, restrict exec privileges and encrypt Kubernetes Secrets at rest.
 
 ## Scaling and upgrades
 
@@ -45,6 +45,14 @@ Back up connected databases using their native operators. SchemaAtlas has no dat
 
 All HA replicas must target the same database and schema through the writable PostgreSQL endpoint. The metadata role requires table creation and read/write access in that schema and execution of pg_catalog.pg_advisory_xact_lock(bigint). These permissions apply only to portal metadata. Keep monitored databases read-only.
 
-In 0.1.1, a read-committed transaction takes a stable database-local advisory lock, creates portal_state when absent and seeds row 1 only when missing. Commit or rollback releases the lock. The session pool does not retain the lock. Regular requests continue using row locks. The initialization deadline remains eight seconds.
+Starting in 0.1.1, a read-committed transaction takes a stable database-local advisory lock, creates portal_state when absent and seeds row 1 only when missing. Commit or rollback releases the lock. The session pool does not retain the lock. Updates use row locks. Version 0.1.2 reads a snapshot without rewriting the row. The initialization deadline remains eight seconds.
 
 If initialization times out, inspect metadata connectivity, grants and lock waits in pg_stat_activity and pg_locks. Avoid deleting portal_state, terminating unrelated sessions or removing PVCs. When upgrading an existing installation, retain the same Secret and metadata schema and verify a backup first. For a new schema, ensure all initializers run 0.1.1 or later. An older binary will not participate in the lock.
+
+See [the identity and URI guide](../charts/schema-atlas/README.md#identity-and-connection-settings) before enabling SSO or mandatory TOTP. Verify Secret projection on every replica. When rotating database credentials, keep both versions valid during propagation. Before a rollback to a version without MFA, isolate access and revoke all sessions. Restore the intended identity policy before reopening traffic.
+
+## Writer failover and recovery
+
+Before planned maintenance verify current backups, the target recovery point, replication health and standby replay. Quiesce writers and fence the former primary before promoting a standby. Confirm that exactly one server accepts writes, route the existing writer endpoint to it and test a pre-existing session, a masked query and a preference update. Rebuild the former primary as a standby before allowing it to rejoin. Use your database operator for automatic failover, retention and PITR. The local promotion drill used manual fencing and a caught-up standby.
+
+For a damaged single-instance store, stop the writer and preserve the original volume. Restore a known-good copy to a separate claim, validate ownership and permissions, attach the claim through persistence.existingClaim and test login and saved views before reopening access. A kept PVC survives uninstall. Deleting it may destroy all metadata. Preserve the backup independently of the cluster.

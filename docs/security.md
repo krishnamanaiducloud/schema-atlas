@@ -8,7 +8,7 @@
 | Manage own favorites, templates and theme | Yes | Yes | Yes |
 | View audit | Own events | All | All |
 | Export filtered JSON and audit history | No | Yes | Yes |
-| Dismiss, snooze or reopen findings | No | Yes | Yes |
+| Dismiss, snooze, reopen or record an external change for a finding | No | Yes | Yes |
 | Activate approved targets, edit environment or disable a connection | No | No | Yes |
 | Read Secret values, change host credentials, execute arbitrary SQL, write to a source or apply DDL | No | No | No |
 
@@ -29,3 +29,7 @@ Audit records are retained within the configured record and day ceilings. They a
 ## Release controls
 
 Run Go tests and vet, dependency checks, redacted secret scanning, SBOM generation and both image scanners on the exact candidate. Preserve unresolved findings and metadata. No suppression files are used. Require public digest signatures, anonymous pulls, install and browser evidence, a matching chart values schema and an Artifact Hub security report before declaring a public release. The local candidate has no public release or official status.
+
+## Identity and recovery
+
+Require TOTP for all local accounts after staged enrollment by enabling auth.requireTOTP. A user with a seed must present a code even during migration. For lost devices, verify identity out of band, rotate both the hash and seed, and verify old-session rejection on every replica. Removing a factor requires an administrator to update the Secret and a policy that permits unenrolled users. The portal consumes existing Kubernetes Secrets. Administrators reset credentials by rotating the Secret. The browser never receives the seed. Login codes cannot be reused within their time step. With OIDC enabled, state and PKCE data expire after five minutes and are bound to an HTTP-only, Secure, SameSite Lax flow cookie. The session cookie remains Strict. Unmapped users are denied. Local login can be disabled. Protect metadata storage and restrict identity Secret read access. See [the deployment guide](../charts/schema-atlas/README.md#identity-and-connection-settings).

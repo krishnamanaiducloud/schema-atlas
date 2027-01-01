@@ -1,8 +1,11 @@
 """Local TLS passthrough. Follow ready pods so a stale port-forward never owns the public lab URL."""
 from databases import *
+import os
+haPort=int(os.environ.get("LAB_HA_PORT","18186"))
+singlePort=int(os.environ.get("LAB_SINGLE_PORT","18187"))
 import socket,threading,signal,select,socketserver
 processes={}
-active={18186:[],18187:[]}
+active={haPort:[],singlePort:[]}
 class Relay(socketserver.BaseRequestHandler):
  def handle(self):
   try:
@@ -39,7 +42,7 @@ def serve():
    for obj in pods:
     meta=obj["metadata"];name=meta["name"];app=meta["labels"]["app.kubernetes.io/instance"]
     if app not in ("atlas-ha","atlas-single")or "deletionTimestamp"in meta or not all(x["ready"] for x in obj["status"].get("containerStatuses",[{"ready":False}])):continue
-    current[name]=18186 if app=="atlas-ha" else 18187
+    current[name]=haPort if app=="atlas-ha" else singlePort
    for name in list(processes):
     if name not in current or processes[name][0].poll()!=None:
      p,_=processes.pop(name)

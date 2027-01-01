@@ -1,12 +1,22 @@
 replicas: 1
 image:
   repository: docker.io/mohankrishna999/schema-atlas
-  tag: "0.1.1"
+  tag: "0.1.2"
   digest: ""
   pullPolicy: IfNotPresent
 auth:
   existingSecret: atlas-users
+  requireTOTP: false
   sessionSeconds: 1800
+  identity:
+    issuer: ""
+    clientID: ""
+    redirectURL: ""
+    scopes: []
+    groupsClaim: groups
+    groups: {}
+    requireMFA: true
+    disableLocal: false
 tls:
   enabled: true
   existingSecret: atlas-tls
@@ -32,8 +42,11 @@ resources:
   requests: {cpu: 50m, memory: 64Mi}
   limits: {cpu: "1", memory: 384Mi}
 serviceAccount:
+  create: false
+  annotations: {}
   name: ""
 ingress:
+  annotations: {}
   enabled: false
   className: ""
   host: ""
