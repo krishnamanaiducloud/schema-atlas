@@ -1,6 +1,6 @@
 # SchemaAtlas — Unified Database Portal
 
-**Version 0.1.0** · The chart and application share one version. The default chart starts one restricted, read-only portal with a retained PVC. It installs no database, cluster role, SCC, public ingress or default password.
+**Version 0.1.1** · The chart and application share one version. The default chart starts one restricted, read-only portal with a retained PVC. It installs no database, cluster role, SCC, public ingress or default password.
 
 ## Prerequisites
 
@@ -15,13 +15,19 @@ Prepare a namespace, a default storage class or existing claim, trusted TLS and 
 
 No credentials belong in values, source control or Helm arguments. Mount the four Secret types in the release namespace. The portal reads credential files on new requests. Rotate server TLS and metadata connections by rollout. See the operator guide in docs/operations.md for exact boundaries.
 
-## Install version 0.1.0 from GHCR
+## First start with PostgreSQL
+
+From 0.1.1, portal replicas serialize metadata initialization with a transaction-level PostgreSQL advisory lock. Start the HA profile with two replicas directly. Each replica needs access to the same writable database and schema, permission to create the metadata table and permission to call pg_catalog.pg_advisory_xact_lock(bigint). No separate migration job or extra Kubernetes role is required. PostgreSQL releases the lock on commit or rollback. The eight-second startup database timeout still applies.
+
+Keep the same metadata Secret and schema when upgrading. Back up the metadata before upgrading. Existing rows are preserved. Avoid starting 0.1.0 and 0.1.1 together against a new, empty schema because older replicas do not take the lock. The platform operator remains responsible for PostgreSQL availability.
+
+## Install version 0.1.1 from GHCR
 
 Create the Secrets above first, including a TLS certificate trusted by your clients. The default install opens a read-only portal without any configured database targets. The installation does not create a password. For a populated portal supply the reviewed connection list below in a values file.
 
 ```bash
 chart=oci://ghcr.io/krishnamanaiducloud/schema-atlas
-helm upgrade --install schema-atlas "$chart" --version 0.1.0 \
+helm upgrade --install schema-atlas "$chart" --version 0.1.1 \
   --namespace schema-atlas --wait --timeout 5m
 kubectl -n schema-atlas rollout status deployment/schema-atlas
 kubectl -n schema-atlas port-forward service/schema-atlas 18187:8080
@@ -30,13 +36,13 @@ kubectl -n schema-atlas port-forward service/schema-atlas 18187:8080
 For the two-replica profile, use two eligible workers and a dedicated PostgreSQL writer. Start with a separate release. Prepare the metadata Secret before installation. Replace site.yaml with your reviewed connection and network settings.
 
 ```bash
-helm pull oci://ghcr.io/krishnamanaiducloud/schema-atlas --version 0.1.0 --untar
+helm pull oci://ghcr.io/krishnamanaiducloud/schema-atlas --version 0.1.1 --untar
 helm upgrade --install atlas-ha ./schema-atlas --namespace schema-atlas \
   -f ./schema-atlas/profiles/ha.yaml -f site.yaml --wait --timeout 5m
 kubectl -n schema-atlas rollout status deployment/atlas-ha
 ```
 
-The production image is `docker.io/mohankrishna999/schema-atlas:0.1.0` for Linux amd64. Verify the image and chart digests with the [release public key](https://raw.githubusercontent.com/krishnamanaiducloud/schema-atlas/0.1.0/cosign.pub). See the [operator guide](https://github.com/krishnamanaiducloud/schema-atlas/blob/0.1.0/docs/operations.md), [Kind fixtures](https://github.com/krishnamanaiducloud/schema-atlas/blob/0.1.0/docs/kind.md) and [security boundaries](https://github.com/krishnamanaiducloud/schema-atlas/blob/0.1.0/docs/security.md). Review the live environment separately before admitting production data.
+The production image is `docker.io/mohankrishna999/schema-atlas:0.1.1` for Linux amd64. Verify the image and chart digests with the [release public key](https://raw.githubusercontent.com/krishnamanaiducloud/schema-atlas/0.1.1/cosign.pub). See the [operator guide](https://github.com/krishnamanaiducloud/schema-atlas/blob/0.1.1/docs/operations.md), [Kind fixtures](https://github.com/krishnamanaiducloud/schema-atlas/blob/0.1.1/docs/kind.md) and [security boundaries](https://github.com/krishnamanaiducloud/schema-atlas/blob/0.1.1/docs/security.md). Review the live environment separately before admitting production data.
 
 ## Choose a local build profile
 

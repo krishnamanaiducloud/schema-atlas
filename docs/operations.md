@@ -40,3 +40,11 @@ Back up connected databases using their native operators. SchemaAtlas has no dat
 | Unavailable after pod replacement | Check both ready endpoints, local forwarder and exact browser URL. Use the multi-pod relay for the lab. |
 | Unknown metrics | Check adapter capability and telemetry grants. Avoid increasing broad database privileges merely to populate a tile. |
 | Stale tab | Refresh inventory. Browser state is a point-in-time observation. |
+
+## PostgreSQL bootstrap and rolling upgrades
+
+All HA replicas must target the same database and schema through the writable PostgreSQL endpoint. The metadata role requires table creation and read/write access in that schema and execution of pg_catalog.pg_advisory_xact_lock(bigint). These permissions apply only to portal metadata. Keep monitored databases read-only.
+
+In 0.1.1, a read-committed transaction takes a stable database-local advisory lock, creates portal_state when absent and seeds row 1 only when missing. Commit or rollback releases the lock. The session pool does not retain the lock. Regular requests continue using row locks. The initialization deadline remains eight seconds.
+
+If initialization times out, inspect metadata connectivity, grants and lock waits in pg_stat_activity and pg_locks. Avoid deleting portal_state, terminating unrelated sessions or removing PVCs. When upgrading an existing installation, retain the same Secret and metadata schema and verify a backup first. For a new schema, ensure all initializers run 0.1.1 or later. An older binary will not participate in the lock.

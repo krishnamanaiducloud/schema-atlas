@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Session struct {
@@ -55,13 +57,39 @@ func openStore(path, url string) (*Store, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = s.db.Exec(ctx, "create table if not exists portal_state(id integer primary key, body jsonb not null); insert into portal_state values (1,'{}') on conflict do nothing")
-		if err != nil {
+		if err := initializeMetadata(ctx, s.db); err != nil {
+			s.db.Close()
 			return nil, err
 		}
 	}
-	return s, s.change(func(*State) {})
+	if err := s.change(func(*State) {}); err != nil {
+		if s.db != nil {
+			s.db.Close()
+		}
+		return nil, err
+	}
+	return s, nil
 }
+
+// Keep this database-local key stable across releases. IF NOT EXISTS alone
+// cannot serialize concurrent first-time creation of the PostgreSQL row type.
+const metadataLockID int64 = 0x5341544c41530001
+
+func initializeMetadata(ctx context.Context, pool *pgxpool.Pool) error {
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		// Acquire in a separate statement so the DDL gets a fresh snapshot
+		// after the previous initializer commits. Rollback also releases it.
+		if _, err := tx.Exec(ctx, "SELECT pg_catalog.pg_advisory_xact_lock($1)", metadataLockID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS portal_state (id integer PRIMARY KEY, body jsonb NOT NULL)"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO portal_state (id, body) VALUES (1, '{}') ON CONFLICT (id) DO NOTHING")
+		return err
+	})
+}
+
 func (s *Store) change(f func(*State)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

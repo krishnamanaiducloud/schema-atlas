@@ -1,7 +1,7 @@
 replicas: 1
 image:
   repository: docker.io/mohankrishna999/schema-atlas
-  tag: "0.1.0"
+  tag: "0.1.1"
   digest: ""
   pullPolicy: IfNotPresent
 auth:

@@ -1,6 +1,6 @@
 # SchemaAtlas — Unified Database Portal
 
-**Version 0.1.0** · Linux amd64. This project is independent of Mongo Portal and of all database vendors. Mongo Portal remains supported separately. No existing endpoint, chart or data needs to move.
+**Version 0.1.1** · Linux amd64. This project is independent of Mongo Portal and of all database vendors. Mongo Portal remains supported separately. No existing endpoint, chart or data needs to move.
 
 SchemaAtlas discovers approved databases, inspects collections and tables, samples masked records and explains a restricted set of reads. Every database session should use a dedicated read-only identity. Database mutations, DDL and automatic tuning are unavailable for every role. See [security and privacy](docs/security.md) before connecting any database.
 
@@ -10,7 +10,7 @@ Prepare the namespace, identity and TLS Secrets as described in the [installatio
 
 ```bash
 helm upgrade --install schema-atlas oci://ghcr.io/krishnamanaiducloud/schema-atlas \
-  --version 0.1.0 --namespace schema-atlas --wait --timeout 5m
+  --version 0.1.1 --namespace schema-atlas --wait --timeout 5m
 ```
 
 Choose single-instance, HA, external or synthetic profiles in the [chart guide](charts/schema-atlas/README.md). See [the verification record](docs/certification.md) for the exact test scope.
@@ -56,4 +56,9 @@ The production Dockerfile builds a static executable with embedded UI assets. It
 
 ## Availability
 
-Single mode uses a private directory on a retained PVC with Recreate. HA uses shared PostgreSQL metadata and separate workers. A second portal replica cannot protect a single metadata database from loss. Use a managed PostgreSQL writer with tested promotion, TLS and backups. No multi-zone, disaster recovery, third-party cloud, signed distribution or official-listing claim is made.
+Single mode uses a private directory on a retained PVC with Recreate. HA uses shared PostgreSQL metadata and separate workers. A second portal replica cannot protect a single metadata database from loss. Use a managed PostgreSQL writer with tested promotion, TLS and backups. Starting with 0.1.1, both replicas can initialize an empty metadata schema directly. A transaction-scoped PostgreSQL advisory lock serializes bootstrap. See the [operator guide](docs/operations.md) for prerequisites and troubleshooting.
+
+
+### PostgreSQL initialization regression
+
+Use an isolated test database with permission to create schemas. Supply a dedicated connection URL through the SCHEMA_ATLAS_TEST_DATABASE_URL environment variable using your secret manager. Run `go test -race -count=10 -run '^TestPostgresConcurrentBootstrap$' .` and verify the test ran without skips. Each iteration creates a unique schema, starts 12 stores concurrently, checks that all updates persist across a reopen and removes the test schema. The normal unit suite skips this integration test when no test connection is configured.

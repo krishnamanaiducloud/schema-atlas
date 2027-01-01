@@ -1,54 +1,42 @@
-# SchemaAtlas 0.1.0 · NOT CERTIFIED
+# SchemaAtlas 0.1.1 · NOT CERTIFIED
 
-December 31, 2026 · Linux amd64 release checks. This record covers the local exercises. See the GitHub release for public verification status. No vendor endorsement, universal compatibility or production availability guarantee is implied.
+December 31, 2026 · Linux amd64 · One WSL2 Kind cluster with two workers. This report distinguishes staged release tests from public registry and Artifact Hub verification. See the [0.1.0 incident and prior evidence](verification-0.1.0.md) for the original failure.
 
-## Tested artifact and scope
+## Release artifacts
 
-| Item | Evidence |
+| Item | Identity |
 |---|---|
-| Candidate | Dockerfile build, local/schema-atlas:release-check, 24,931,679 bytes |
-| Manifest | `sha256:5d7638c33288bb6041797eb9379102c08f522882f5d72a9fadfa797464e75d8f` |
-| Running config on three pods | `sha256:fec287cdd4be097c2787e126679265e99e5526ea443f7fb27ab3d2db2cec7848` |
-| Signed chart archive | schema-atlas-0.1.0.tgz, SHA-256 `c09e15df917452b1253f82b828fab590bcc027023368d88502a9b06617622765`. OCI manifest `sha256:a233cb3d52f33edf9949e5c95ce832e8f6e8643939bc373b46797ce3fb69b4f6`. The metadata update preserved the rendered manifests. |
-| Platform | WSL2, one local Kind Kubernetes 1.37 cluster, two workers, enforced restricted Pod Security, no cloud or multi-zone claim |
-| Main installations | Single retained PVC and two replicas across workers using shared PostgreSQL. Both sets of manifests matched the packaged chart rendered by Helm 3 and 4. |
-| Identity | Arbitrary UID 1000123456 with group 0 in single mode. Non-root, read-only root, all capabilities dropped, no privilege escalation, RuntimeDefault seccomp and no API token on portal pods. |
-| Security | Trivy and Grype each reported zero image vulnerability matches. Syft CycloneDX generated. govulncheck reported zero. KSV-0125 Medium is documented and unsuppressed. See [notes](../SECURITY-SCAN-NOTES.md). |
+| Application, Helm chart, appVersion and image tag | 0.1.1 |
+| Docker Hub image | `docker.io/mohankrishna999/schema-atlas` |
+| Image manifest | `sha256:afd296b0a519041296b8b10c1310d4cba495d51a98aeafe5df3f081c92f99480` |
+| Helm chart | `oci://ghcr.io/krishnamanaiducloud/schema-atlas` |
+| OCI chart manifest | `sha256:35226f8236dc52f80a1a46c36eaf3c08989eb5cf1be4afbdba594a7609a682df` |
+| Chart archive SHA-256 | `3a17436c006642663f0e07579c9a4f4b95b6f247acecf3539332eb12bbc8866d` |
 
-## Adapter truth table
+## Concurrent initialization
 
-| Adapter | Status | Test boundary |
-|---|---|---|
-| MongoDB | VERIFIED LIVE | Two collections, 36 customers and 36 events, indexes, aggregation, plan, three members and election |
-| PostgreSQL | VERIFIED LIVE | 48 orders and 48 shipments, indexes, read-only transaction, estimated plan, timeout, authentication refusal and recovery |
-| MariaDB | VERIFIED LIVE | 30 inventory rows, 15 West rows, masked read, export, plan, backup and restore |
-| Redis | VERIFIED LIVE | 32 synthetic keys, SCAN, TTL, masked values, export, RDB restore. No explain capability |
-| MySQL | VERIFIED LIVE | Separate native 8.4 test with 24 rows, discovery, page, read, plan, export, advisor and audit. No HA claim |
-| Valkey | VERIFIED LIVE | Separate native test with 24 keys, discovery, page, masked read, export, advisor and audit. No explain capability or HA claim |
-| SQL Server, Oracle, SQLite | PLANNED | No driver in this build |
-| Cassandra, ScyllaDB | PLANNED | No driver in this build |
-| Elasticsearch, OpenSearch, ClickHouse | PLANNED | No driver in this build |
-| DynamoDB, BigQuery, Snowflake, Azure Cosmos DB | PLANNED | No driver or approved cloud integration lab |
+The regression test reproduced PostgreSQL SQLSTATE 23505 on pg_type_typname_nsp_index using the old bootstrap. Version 0.1.1 acquires a transaction-level advisory lock before table creation and row seeding. Each waiting initializer reads a fresh snapshot after acquiring the lock. Existing metadata is preserved.
 
-VERIFIED LIVE means the listed behaviors ran against a native database. It does not extend to every version, TLS mode, database topology or privilege combination.
+- Ten isolated PostgreSQL schemas passed with twelve concurrent initializers each. All 120 updates persisted after reopening and each schema contained exactly one metadata row.
+- Three fresh single-instance installations each started with a separate PVC. All three pods were ready with zero restarts.
+- Three fresh two-replica installations each started both pods directly on an empty PostgreSQL schema. All six pods were ready on separate workers within each trial, with zero restarts. No staged scaling or pre-created tables were used.
+- The startup checks verified the image configuration digest and called the built-in health command after rollout. The existing lab installations were also upgraded from 0.1.0.
 
-## Results
+## Regression and security checks
 
-- Helm 3.22.2 and 4.3.3 passed 232 profile and validation checks including the optional engine overlay. Native Go race tests passed, including 18 adapter subtests. Go vet, module verification and redacted Gitleaks scanning passed.
+| Check | Result |
+|---|---|
+| Go | Race-enabled tests passed, including 18 adapter subtests. Vet and module verification passed. The PostgreSQL integration test ran separately. |
+| Helm 3 and 4 | 232 profile, lint, rendering and rejection checks passed. Both staged profiles installed from the packaged chart. |
+| Browser | Desktop and mobile on single and HA, 13 views per pass. All 52 view checks passed with 230 synthetic records or keys per pass and no unexpected HTTP or browser errors. |
+| Access and state | TLS, cookies, role checks, denied mutations, CSRF, masking, login throttling, expiry, logout, navigation, empty and stale states passed. |
+| Failover | The same session and read worked on the second worker after pod replacement. MongoDB elected a new primary and returned all 36 expected customers. |
+| Recovery | PostgreSQL data and metadata, MariaDB, MongoDB and Redis restore drills passed. Reader revocation, query deadlines, TLS mismatch, wrong credentials, unavailable targets and PVC upgrade/rollback passed. |
+| Additional adapters | Native MySQL and Valkey browser checks passed with 24 synthetic records each. |
+| Security | Trivy and Grype found zero image vulnerabilities in the staged artifact. govulncheck found none. Gitleaks found no leaks. Syft generated a CycloneDX SBOM. [KSV-0125](../SECURITY-SCAN-NOTES.md) remains an unsuppressed Medium registry-policy finding. |
 
-- Four Chromium passes crossed single and HA installations with desktop and mobile sizes. All 13 views were captured in each pass, plus an alternate theme. There were no unexpected HTTP, request or console errors in the final four runs. Each pass checked six datasets with 230 combined records or keys. The optional MySQL and Valkey cases are separate and excluded from the 230.
-- The browser exercised eight overview cards, connection tests, drill-downs, object selection, sorting, navigation, pagination, masked search, filtered exports, grid and JSON, supported plans, favorites, saved templates, audit export, advisor decisions, theme switching and logout. Supplemental checks covered keyboard navigation, link destinations, stale refresh with a simulated clock, empty results, role visibility and an intentionally rejected aggregation. The rejection returned the expected HTTP 400.
-- Both main profiles passed authenticated requests, secure and HttpOnly cookies, CSRF denial, RBAC, disabled database writes, rate limiting and logout. An isolated installation exercised 15-second session expiry, approved connection activation, invalid credentials, failed TLS negotiation, a service without endpoints and a PVC-preserving upgrade and rollback.
-- A login on one portal pod survived its replacement and a read on the other worker. The same session and preferences survived a separate rolling Helm configuration change and rollback. The lab PostgreSQL metadata writer itself is single-instance.
-- MongoDB elected another primary. The first positive observation occurred 2.78 seconds after the pod deletion request returned. All 36 customers remained readable. This is a single observation, not a guaranteed outage bound. A locked PostgreSQL read timed out at the configured 150 ms deadline and recovered after release. An intentionally revoked PostgreSQL reader did not interrupt MongoDB access.
-- Recovery drills restored PostgreSQL tables, portal metadata, MongoDB documents and indexes, Redis keys and a MariaDB table into isolated destinations. A race-enabled file-store test also verified retention and restoration. The first PostgreSQL fixture had one startup restart. A fresh initialization with the corrected socket mount succeeded with zero restarts.
-- All six registered drivers were exercised against a stalled loopback peer and a malformed TLS peer. This simulation does not establish cross-zone isolation, CNI enforcement or service-mesh behavior.
-- Windows Edge logged in with the isolated viewer and operator launchers. The original Mongo Portal login still reached its synthetic collection. All six previous loopback URLs retained their baseline responses, including the existing redirect on port 18180.
+## Public verification gates
 
-## Open gates
+Consult the [release record](https://github.com/krishnamanaiducloud/schema-atlas/releases/tag/0.1.1) for publication evidence once available. Staging tests alone cannot establish public availability or Artifact Hub status. Require anonymous signature checks and pulls for the exact public artifacts, repeat the Kind and browser checks, and confirm the Artifact Hub package version, Verified Publisher, Signed, values schema and completed zero-vulnerability security report before certification.
 
-1. Complete production qualification of the metadata writer, real database CA/rotation workflows, CNI partition testing, retention and backup integration, platform-specific live installs, accessibility and load testing. The lab is one WSL host. Other Kubernetes distributions were rendered only.
-2. Additional adapters remain planned. Saved queries are limited to safe templates. Query statistics represent portal activity. There is no comprehensive provider slow-log collection, application of recommendations, complete before/after tuning tracker or verified continuous backup feed. Advisor coverage is limited to implemented evidence rules. No source database mutations are enabled.
-3. Both release digests passed local anonymous signature verification. Independent registry verification, Artifact Hub indexing, badges, security report and repeat single and HA tests are required for public validation. KSV-0125 remains a deployment policy decision for each operator.
-
-The local evidence bundle contains per-view screenshots, counts, release checks, the chart archive, SBOM, scanner reports and SHA-256 inventory. Private runbooks, local access files and Kubernetes credentials are excluded from the project.
+This evidence covers the portal and synthetic test data. The lab uses a single PostgreSQL writer. Database writer failover, live cloud and OpenShift deployments, multi-zone resilience and production CA rotation are outside this test scope. See the [adapter boundaries and remaining product limits](verification-0.1.0.md#adapter-truth-table).
